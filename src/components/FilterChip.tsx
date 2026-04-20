@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text } from 'react-native';
-import { sharedStyles } from '../styles/sharedStyles';
+import { useSharedStyles } from '../theme';
 
 export function FilterChip({
   text,
@@ -11,6 +11,7 @@ export function FilterChip({
   active: boolean;
   onPress: () => void;
 }) {
+  const sharedStyles = useSharedStyles();
   return (
     <Pressable
       style={[sharedStyles.filterChip, active && sharedStyles.filterChipActive]}

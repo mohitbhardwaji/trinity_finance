@@ -1,7 +1,6 @@
 import React from 'react';
 import { Text, TextInput, View } from 'react-native';
-import { colors } from '../theme';
-import { sharedStyles } from '../styles/sharedStyles';
+import { useSharedStyles, useTheme } from '../theme';
 
 export function FormInput({
   label,
@@ -14,6 +13,8 @@ export function FormInput({
   onChangeText: (value: string) => void;
   keyboardType?: 'default' | 'numeric';
 }) {
+  const sharedStyles = useSharedStyles();
+  const { colors } = useTheme();
   return (
     <View style={sharedStyles.inputWrap}>
       <Text style={sharedStyles.inputLabel}>{label}</Text>

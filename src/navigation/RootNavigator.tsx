@@ -4,16 +4,22 @@ import type { RootStackParamList } from './types';
 import { useAppSelector } from '../store/hooks';
 import { AuthNavigator } from '../auth/navigation/AuthNavigator';
 import { MainAppNavigator } from './MainAppNavigator';
+import { OnboardingDetailsScreen } from '../auth/screens/OnboardingDetailsScreen';
+import { ApprovalPendingScreen } from '../auth/screens/ApprovalPendingScreen';
 
 const Root = createNativeStackNavigator<RootStackParamList>();
 
 export function RootNavigator() {
-  const isLoggedIn = useAppSelector(s => s.auth.isLoggedIn);
+  const { isLoggedIn, onboardingCompleted, isVerified } = useAppSelector(s => s.auth);
 
   return (
     <Root.Navigator screenOptions={{ headerShown: false }}>
       {!isLoggedIn ? (
         <Root.Screen name="Auth" component={AuthNavigator} />
+      ) : !onboardingCompleted ? (
+        <Root.Screen name="Onboarding" component={OnboardingDetailsScreen} />
+      ) : !isVerified ? (
+        <Root.Screen name="ApprovalPending" component={ApprovalPendingScreen} />
       ) : (
         <Root.Screen name="Main" component={MainAppNavigator} />
       )}

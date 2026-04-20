@@ -1,12 +1,70 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import type { NativeStackNavigationOptions } from '@react-navigation/native-stack';
-import { colors } from '../../theme';
+import type { AppColors } from '../../theme/colors';
+import { useTheme } from '../../theme';
+import { useAppSelector } from '../../store/hooks';
+import { profileInitials } from '../../utils/currency';
+
+function makeHeaderStyles(colors: AppColors) {
+  return StyleSheet.create({
+    headerIconWrap: {
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    profileCircle: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: colors.white,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    profileLetter: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: colors.primary,
+    },
+    bellDot: {
+      position: 'absolute',
+      top: 8,
+      right: 10,
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.danger,
+      borderWidth: 2,
+      borderColor: colors.bg,
+    },
+    tabRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 4,
+      minHeight: 48,
+    },
+    tabTitle: {
+      flex: 1,
+      textAlign: 'center',
+      fontSize: 18,
+      fontWeight: '800',
+      color: colors.text,
+      letterSpacing: -0.3,
+      paddingHorizontal: 8,
+    },
+  });
+}
 
 export function HeaderBell() {
   const navigation = useNavigation();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeHeaderStyles(colors), [colors]);
   return (
     <Pressable
       style={styles.headerIconWrap}
@@ -22,6 +80,10 @@ export function HeaderBell() {
 
 export function LenderProfileChip() {
   const navigation = useNavigation();
+  const fullName = useAppSelector(s => s.auth.fullName);
+  const label = profileInitials(fullName, 'L');
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeHeaderStyles(colors), [colors]);
   return (
     <Pressable
       style={styles.headerIconWrap}
@@ -30,7 +92,7 @@ export function LenderProfileChip() {
       onPress={() => navigation.navigate('Settings' as never)}
     >
       <View style={styles.profileCircle}>
-        <Text style={styles.profileLetter}>L</Text>
+        <Text style={styles.profileLetter}>{label}</Text>
       </View>
     </Pressable>
   );
@@ -38,6 +100,10 @@ export function LenderProfileChip() {
 
 export function BorrowerProfileChip() {
   const navigation = useNavigation();
+  const fullName = useAppSelector(s => s.auth.fullName);
+  const label = profileInitials(fullName, 'B');
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeHeaderStyles(colors), [colors]);
   return (
     <Pressable
       style={styles.headerIconWrap}
@@ -46,7 +112,7 @@ export function BorrowerProfileChip() {
       onPress={() => navigation.navigate('Settings' as never)}
     >
       <View style={styles.profileCircle}>
-        <Text style={styles.profileLetter}>B</Text>
+        <Text style={styles.profileLetter}>{label}</Text>
       </View>
     </Pressable>
   );
@@ -60,6 +126,8 @@ export function TabScreenHeader({
   title: string;
   variant: 'lender' | 'borrower';
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeHeaderStyles(colors), [colors]);
   return (
     <View style={styles.tabRow}>
       {variant === 'lender' ? <LenderProfileChip /> : <BorrowerProfileChip />}
@@ -71,7 +139,7 @@ export function TabScreenHeader({
   );
 }
 
-export function lenderStackScreenOptions(): NativeStackNavigationOptions {
+export function lenderStackScreenOptions(colors: AppColors): NativeStackNavigationOptions {
   return {
     headerTitleAlign: 'center',
     headerBackVisible: false,
@@ -83,7 +151,7 @@ export function lenderStackScreenOptions(): NativeStackNavigationOptions {
   };
 }
 
-export function borrowerStackScreenOptions(): NativeStackNavigationOptions {
+export function borrowerStackScreenOptions(colors: AppColors): NativeStackNavigationOptions {
   return {
     headerTitleAlign: 'center',
     headerBackVisible: false,
@@ -94,54 +162,3 @@ export function borrowerStackScreenOptions(): NativeStackNavigationOptions {
     headerTintColor: colors.text,
   };
 }
-
-const styles = StyleSheet.create({
-  headerIconWrap: {
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  profileCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profileLetter: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  bellDot: {
-    position: 'absolute',
-    top: 8,
-    right: 10,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.danger,
-    borderWidth: 2,
-    borderColor: colors.bg,
-  },
-  tabRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-    minHeight: 48,
-  },
-  tabTitle: {
-    flex: 1,
-    textAlign: 'center',
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.text,
-    letterSpacing: -0.3,
-    paddingHorizontal: 8,
-  },
-});

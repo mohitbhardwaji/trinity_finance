@@ -1,55 +1,93 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { TabScreenHeader } from '../../components/navigation/AppChromeHeader';
-import { useAppDispatch } from '../../store/hooks';
-import { logout } from '../../store/agreementsSlice';
-import { sharedStyles } from '../../styles/sharedStyles';
-import { colors } from '../../theme';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { logout, setAuthProfileStatus, setAuthTokens } from '../../store/agreementsSlice';
+import { getUserWithRefresh } from '../../auth/api';
+import { mapUserProfileToAuthStatus } from '../../auth/mapUserProfileToAuthStatus';
+import { useErrorToast } from '../../components/ErrorToastProvider';
+import { buildAppRefreshControl } from '../../components/AppRefreshControl';
+import { RefreshableScrollView } from '../../components/RefreshableScrollView';
+import { usePullToRefresh } from '../../hooks/usePullToRefresh';
+import type { AppColors } from '../../theme/colors';
+import { useSharedStyles, useTheme } from '../../theme';
 import type { MainAppStackParamList } from '../../navigation/types';
 
 type AppStackNav = NativeStackNavigationProp<MainAppStackParamList>;
 
-function SectionTitle({ children }: { children: string }) {
-  return <Text style={styles.sectionTitle}>{children}</Text>;
-}
-
-function Row({
-  icon,
-  label,
-  onPress,
-  danger,
-  showChevron = true,
-}: {
-  icon: React.ComponentProps<typeof Ionicons>['name'];
-  label: string;
-  onPress: () => void;
-  danger?: boolean;
-  showChevron?: boolean;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-    >
-      <View style={[styles.rowIconWrap, danger && styles.rowIconDanger]}>
-        <Ionicons name={icon} size={20} color={danger ? colors.danger : colors.primary} />
-      </View>
-      <Text style={[styles.rowLabel, danger && styles.rowLabelDanger]}>{label}</Text>
-      {showChevron ? <Ionicons name="chevron-forward" size={18} color={colors.mutedText} /> : null}
-    </Pressable>
-  );
-}
-
 export function SettingsScreen({ borrowerTabLayout }: { borrowerTabLayout?: boolean } = {}) {
+  const sharedStyles = useSharedStyles();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeSettingsScreenStyles(colors), [colors]);
+
+  // const themeOptions: { key: ThemePreference; label: string }[] = [
+  //   { key: 'system', label: 'System' },
+  //   { key: 'light', label: 'Light' },
+  //   { key: 'dark', label: 'Dark' },
+  // ];
   const rawNav = useNavigation();
   const navigation = rawNav as unknown as AppStackNav;
   const dispatch = useAppDispatch();
+  const { auth } = useAppSelector(s => s);
+  const { showErrorToast } = useErrorToast();
+  const showPendingApprovals = auth.persona === 'Lender';
+
+  const syncProfile = useCallback(async () => {
+    const accessToken = auth.accessToken;
+    const refreshToken = auth.refreshToken;
+    if (!accessToken || !refreshToken) return;
+    try {
+      const result = await getUserWithRefresh({ accessToken, refreshToken });
+      dispatch(
+        setAuthTokens({
+          accessToken: result.session.accessToken,
+          refreshToken: result.session.refreshToken,
+        }),
+      );
+      dispatch(setAuthProfileStatus(mapUserProfileToAuthStatus(result.profile)));
+    } catch (e) {
+      showErrorToast(e instanceof Error ? e.message : 'Could not refresh profile');
+    }
+  }, [auth.accessToken, auth.refreshToken, dispatch, showErrorToast]);
+
+  const { refreshing, onRefresh } = usePullToRefresh(syncProfile);
+
+  function SectionTitle({ children }: { children: string }) {
+    return <Text style={styles.sectionTitle}>{children}</Text>;
+  }
+
+  function Row({
+    icon,
+    label,
+    onPress,
+    danger,
+    showChevron = true,
+  }: {
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+    label: string;
+    onPress: () => void;
+    danger?: boolean;
+    showChevron?: boolean;
+  }) {
+    return (
+      <Pressable
+        onPress={onPress}
+        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+      >
+        <View style={[styles.rowIconWrap, danger && styles.rowIconDanger]}>
+          <Ionicons name={icon} size={20} color={danger ? colors.danger : colors.primary} />
+        </View>
+        <Text style={[styles.rowLabel, danger && styles.rowLabelDanger]}>{label}</Text>
+        {showChevron ? <Ionicons name="chevron-forward" size={18} color={colors.mutedText} /> : null}
+      </Pressable>
+    );
+  }
 
   const body = (
     <>
@@ -60,7 +98,64 @@ export function SettingsScreen({ borrowerTabLayout }: { borrowerTabLayout?: bool
             label="Account"
             onPress={() => navigation.navigate('Account')}
           />
+          {showPendingApprovals ? (
+            <>
+              <View style={styles.divider} />
+              <Row
+                icon="people-outline"
+                label="Pending approvals"
+                onPress={() => navigation.navigate('PendingApprovals')}
+              />
+            </>
+          ) : null}
         </View>
+
+        <SectionTitle>Support</SectionTitle>
+        <View style={styles.card}>
+          <Row
+            icon="help-circle-outline"
+            label="Help & support"
+            onPress={() => navigation.navigate('Help')}
+          />
+        </View>
+
+        {/* Dark mode toggle disabled — app is light-only for now.
+        <SectionTitle>Appearance</SectionTitle>
+        <View style={styles.card}>
+          <View style={styles.themeBlock}>
+            <View style={styles.themeHeaderRow}>
+              <View style={styles.rowIconWrap}>
+                <Ionicons name="moon-outline" size={20} color={colors.primary} />
+              </View>
+              <View style={styles.themeHeaderText}>
+                <Text style={styles.themeTitle}>Color theme</Text>
+                <Text style={styles.themeSubtitle}>Override device setting or match it automatically.</Text>
+              </View>
+            </View>
+            <View style={styles.themeChips}>
+              {themeOptions.map(({ key, label }) => {
+                const selected = themePreference === key;
+                return (
+                  <Pressable
+                    key={key}
+                    onPress={() => setThemePreference(key)}
+                    style={({ pressed }) => [
+                      styles.themeChip,
+                      selected && styles.themeChipSelected,
+                      pressed && styles.themeChipPressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${label} theme`}
+                    accessibilityState={{ selected }}
+                  >
+                    <Text style={[styles.themeChipLabel, selected && styles.themeChipLabelSelected]}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+        */}
 
         <SectionTitle>App</SectionTitle>
         <View style={styles.card}>
@@ -98,32 +193,35 @@ export function SettingsScreen({ borrowerTabLayout }: { borrowerTabLayout?: bool
   if (borrowerTabLayout) {
     return (
       <SafeAreaView style={sharedStyles.screen} edges={['top', 'left', 'right', 'bottom']}>
-        <ScrollView
+        <RefreshableScrollView
           style={sharedStyles.screen}
           contentContainerStyle={[sharedStyles.listContent, styles.tabContent]}
           showsVerticalScrollIndicator={false}
+          refreshControl={buildAppRefreshControl({ colors, refreshing, onRefresh })}
         >
           <TabScreenHeader title="Settings" variant="borrower" />
           {body}
-        </ScrollView>
+        </RefreshableScrollView>
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={sharedStyles.screen} edges={['bottom', 'left', 'right']}>
-      <ScrollView
+      <RefreshableScrollView
         style={sharedStyles.screen}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={buildAppRefreshControl({ colors, refreshing, onRefresh })}
       >
         {body}
-      </ScrollView>
+      </RefreshableScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+function makeSettingsScreenStyles(colors: AppColors) {
+  return StyleSheet.create({
   content: {
     padding: 16,
     paddingBottom: 32,
@@ -185,4 +283,64 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
     marginLeft: 62,
   },
-});
+  themeBlock: {
+    paddingHorizontal: 14,
+    paddingVertical: 16,
+    gap: 14,
+  },
+  themeHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  themeHeaderText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+    paddingTop: 2,
+  },
+  themeTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  themeSubtitle: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: colors.mutedText,
+    lineHeight: 18,
+  },
+  themeChips: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  themeChip: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  themeChipSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  themeChipPressed: {
+    opacity: 0.92,
+  },
+  themeChipLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.mutedText,
+  },
+  themeChipLabelSelected: {
+    color: colors.primary,
+    fontWeight: '800',
+  },
+  });
+}

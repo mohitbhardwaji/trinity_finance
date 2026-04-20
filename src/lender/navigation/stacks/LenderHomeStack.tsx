@@ -5,6 +5,7 @@ import { LenderHomeScreen } from '../../screens/LenderHomeScreen';
 import { LenderHomeSeeAllBorrowersScreen } from '../../screens/home/LenderHomeSeeAllBorrowersScreen';
 import { LenderHomeSeeAllRecentFocusScreen } from '../../screens/home/LenderHomeSeeAllRecentFocusScreen';
 import { LenderHomeSeeAllUpcomingScreen } from '../../screens/home/LenderHomeSeeAllUpcomingScreen';
+import { LenderHomeSeeAllReceivedScreen } from '../../screens/home/LenderHomeSeeAllReceivedScreen';
 
 const Stack = createNativeStackNavigator<LenderHomeStackParamList>();
 
@@ -15,6 +16,7 @@ export function LenderHomeStack() {
       <Stack.Screen name="HomeSeeAllBorrowers" component={LenderHomeSeeAllBorrowersScreen} />
       <Stack.Screen name="HomeSeeAllRecentFocus" component={LenderHomeSeeAllRecentFocusScreen} />
       <Stack.Screen name="HomeSeeAllUpcoming" component={LenderHomeSeeAllUpcomingScreen} />
+      <Stack.Screen name="HomeSeeAllReceived" component={LenderHomeSeeAllReceivedScreen} />
     </Stack.Navigator>
   );
 }

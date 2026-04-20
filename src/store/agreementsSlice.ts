@@ -2,6 +2,7 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import {
   Agreement,
   AppStateShape,
+  AuthBackendRole,
   BorrowerLensEntry,
   BorrowerReminderNotice,
   BorrowerTrustLevel,
@@ -9,6 +10,11 @@ import {
   UserRole,
 } from '../types';
 import { normalizeBorrowerLensRecord, normalizeBorrowerTrustLevel } from '../utils/borrowerTrust';
+
+/** In-app access is only “verified” when onboarding is complete (even if the API flags verified earlier). */
+function effectiveIsVerified(isVerified: boolean, onboardingCompleted: boolean): boolean {
+  return Boolean(isVerified && onboardingCompleted);
+}
 
 /** YYYY-MM-DD relative to today so reminders / overdue stay realistic in demos. */
 function seedDate(dayOffset: number): string {
@@ -390,6 +396,8 @@ const initialState: AppStateShape = {
   auth: {
     isLoggedIn: false,
     persona: 'Lender',
+    onboardingCompleted: false,
+    isVerified: false,
   },
   borrowerReminderNotices: seedBorrowerReminderNotices,
   borrowerLens: seedBorrowerLens,
@@ -406,6 +414,7 @@ interface AddAgreementPayload {
   penaltyPercent: number;
   timelineMonths: number;
   collateral?: string;
+  collateralImageUrl?: string;
 }
 
 interface SubmitPaymentPayload {
@@ -433,13 +442,18 @@ const agreementsSlice = createSlice({
         next.borrowerLens && typeof next.borrowerLens === 'object'
           ? (next.borrowerLens as Record<string, BorrowerLensEntry>)
           : undefined;
+      const mergedAuth = {
+        ...initialState.auth,
+        ...(next.auth ?? {}),
+      };
+      mergedAuth.isVerified = effectiveIsVerified(mergedAuth.isVerified, mergedAuth.onboardingCompleted);
+      if (mergedAuth.backendRole && !['lender', 'borrower', 'admin'].includes(mergedAuth.backendRole)) {
+        mergedAuth.backendRole = undefined;
+      }
       return {
         ...initialState,
         ...next,
-        auth: {
-          ...initialState.auth,
-          ...(next.auth ?? {}),
-        },
+        auth: mergedAuth,
         agreements: mergeAgreementsWithDemoSeed(next.agreements),
         borrowerLens: mergeBorrowerLensWithDemoSeed(parsedLens),
         borrowerReminderNotices: mergeBorrowerNoticesWithDemoSeed(next.borrowerReminderNotices),
@@ -448,9 +462,107 @@ const agreementsSlice = createSlice({
     login: (state, action: PayloadAction<{ persona: UserRole }>) => {
       state.auth.isLoggedIn = true;
       state.auth.persona = action.payload.persona;
+      state.auth.onboardingCompleted = true;
+      state.auth.isVerified = true;
+    },
+    setAuthSession: (
+      state,
+      action: PayloadAction<{
+        userId?: string;
+        persona: UserRole;
+        accessToken: string;
+        refreshToken: string;
+        phone: string;
+        onboardingCompleted: boolean;
+        isVerified: boolean;
+        fullName?: string;
+        email?: string;
+        address?: {
+          home?: string;
+          street?: string;
+          landmark?: string;
+          city?: string;
+          state?: string;
+          pincode?: string;
+        };
+        backendRole?: AuthBackendRole;
+      }>,
+    ) => {
+      state.auth.isLoggedIn = true;
+      state.auth.persona = action.payload.persona;
+      state.auth.accessToken = action.payload.accessToken;
+      state.auth.refreshToken = action.payload.refreshToken;
+      state.auth.phone = action.payload.phone;
+      state.auth.backendRole = action.payload.backendRole;
+      state.auth.onboardingCompleted = action.payload.onboardingCompleted;
+      state.auth.isVerified = effectiveIsVerified(
+        action.payload.isVerified,
+        action.payload.onboardingCompleted,
+      );
+      state.auth.fullName = action.payload.fullName;
+      state.auth.email = action.payload.email;
+      state.auth.address = action.payload.address;
+      if (action.payload.userId) {
+        state.currentUserId = action.payload.userId;
+      }
+    },
+    setAuthProfileStatus: (
+      state,
+      action: PayloadAction<{
+        userId?: string;
+        persona: UserRole;
+        onboardingCompleted: boolean;
+        isVerified: boolean;
+        fullName?: string;
+        email?: string;
+        address?: {
+          home?: string;
+          street?: string;
+          landmark?: string;
+          city?: string;
+          state?: string;
+          pincode?: string;
+        };
+        backendRole?: AuthBackendRole;
+      }>,
+    ) => {
+      state.auth.persona = action.payload.persona;
+      if (action.payload.backendRole !== undefined) {
+        state.auth.backendRole = action.payload.backendRole;
+      }
+      state.auth.onboardingCompleted = action.payload.onboardingCompleted;
+      state.auth.isVerified = effectiveIsVerified(
+        action.payload.isVerified,
+        action.payload.onboardingCompleted,
+      );
+      state.auth.fullName = action.payload.fullName;
+      state.auth.email = action.payload.email;
+      state.auth.address = action.payload.address;
+      if (action.payload.userId) {
+        state.currentUserId = action.payload.userId;
+      }
+    },
+    setAuthTokens: (
+      state,
+      action: PayloadAction<{
+        accessToken: string;
+        refreshToken: string;
+      }>,
+    ) => {
+      state.auth.accessToken = action.payload.accessToken;
+      state.auth.refreshToken = action.payload.refreshToken;
     },
     logout: state => {
       state.auth.isLoggedIn = false;
+      state.auth.accessToken = undefined;
+      state.auth.refreshToken = undefined;
+      state.auth.phone = undefined;
+      state.auth.onboardingCompleted = false;
+      state.auth.isVerified = false;
+      state.auth.fullName = undefined;
+      state.auth.email = undefined;
+      state.auth.address = undefined;
+      state.auth.backendRole = undefined;
     },
     setDashboardPersona: (state, action: PayloadAction<{ persona: UserRole }>) => {
       state.auth.persona = action.payload.persona;
@@ -477,6 +589,7 @@ const agreementsSlice = createSlice({
         lender: payload.role === 'Lender' ? you : partner,
         borrower: payload.role === 'Borrower' ? you : partner,
         collateral: payload.collateral,
+        collateralImageUrl: payload.collateralImageUrl,
         acceptedByBoth: true,
         payments: [],
       });
@@ -584,6 +697,9 @@ const agreementsSlice = createSlice({
 export const {
   rehydrateState,
   login,
+  setAuthSession,
+  setAuthProfileStatus,
+  setAuthTokens,
   logout,
   setDashboardPersona,
   createAgreement,

@@ -120,3 +120,13 @@ dependencies {
 
 // Bundle icon fonts for react-native-vector-icons (fixes missing glyphs / X on tab bar)
 apply from: file("../../node_modules/react-native-vector-icons/fonts.gradle")
+
+// Firebase / FCM / OneSignal: add android/app/google-services.json from Firebase Console
+// (Project settings → Your apps → Android package com.trinity_finance). Without it, the Google Services
+// plugin is skipped so release builds still succeed; push may not register until the file is present.
+def googleServicesJson = file("google-services.json")
+if (googleServicesJson.exists()) {
+    apply plugin: "com.google.gms.google-services"
+} else {
+    logger.lifecycle("[trinity_finance] google-services.json missing — skipping com.google.gms.google-services (add android/app/google-services.json for FCM).")
+}

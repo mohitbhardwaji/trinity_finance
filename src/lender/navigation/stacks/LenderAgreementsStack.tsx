@@ -1,23 +1,31 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { lenderStackScreenOptions } from '../../../components/navigation/AppChromeHeader';
+import { useTheme } from '../../../theme';
 import type { LenderAgreementsStackParamList } from '../types';
 import { AgreementsListScreen } from '../../../screens/agreements/AgreementsListScreen';
 import { AgreementDetailScreen } from '../../../screens/agreements/AgreementDetailScreen';
 import { CreateAgreementScreen } from '../../../screens/agreements/CreateAgreementScreen';
+import { SelectAgreementTypeScreen } from '../../../screens/agreements/SelectAgreementTypeScreen';
 
 const Stack = createNativeStackNavigator<LenderAgreementsStackParamList>();
 
 export function LenderAgreementsStack() {
+  const { colors } = useTheme();
+  const screenOptions = useMemo(() => lenderStackScreenOptions(colors), [colors]);
   return (
-    <Stack.Navigator screenOptions={lenderStackScreenOptions()}>
+    <Stack.Navigator screenOptions={screenOptions}>
       <Stack.Screen name="AgreementsList" component={AgreementsListScreen} options={{ headerTitle: 'Agreements' }} />
       <Stack.Screen name="AgreementDetail" component={AgreementDetailScreen} options={{ headerTitle: 'Agreement' }} />
       <Stack.Screen
+        name="SelectAgreementType"
+        component={SelectAgreementTypeScreen}
+        options={{ headerTitle: 'New agreement' }}
+      />
+      <Stack.Screen
         name="CreateAgreement"
         component={CreateAgreementScreen}
-        initialParams={{ lenderOnly: true }}
-        options={{ headerTitle: 'New agreement' }}
+        options={{ headerTitle: 'Loan details' }}
       />
     </Stack.Navigator>
   );

@@ -38,6 +38,9 @@ local.properties
 # Env (API keys)
 .env
 
+# Firebase Android (from Firebase Console; optional for local builds — see android/app/build.gradle)
+android/app/google-services.json
+
 # node.js
 #
 node_modules/

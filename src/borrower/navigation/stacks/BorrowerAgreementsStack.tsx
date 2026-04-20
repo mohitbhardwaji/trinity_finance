@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { borrowerStackScreenOptions } from '../../../components/navigation/AppChromeHeader';
+import { useTheme } from '../../../theme';
 import type { BorrowerAgreementsStackParamList } from '../types';
 import { AgreementsListScreen } from '../../../screens/agreements/AgreementsListScreen';
 import { AgreementDetailScreen } from '../../../screens/agreements/AgreementDetailScreen';
@@ -8,8 +9,10 @@ import { AgreementDetailScreen } from '../../../screens/agreements/AgreementDeta
 const Stack = createNativeStackNavigator<BorrowerAgreementsStackParamList>();
 
 export function BorrowerAgreementsStack() {
+  const { colors } = useTheme();
+  const screenOptions = useMemo(() => borrowerStackScreenOptions(colors), [colors]);
   return (
-    <Stack.Navigator screenOptions={borrowerStackScreenOptions()}>
+    <Stack.Navigator screenOptions={screenOptions}>
       <Stack.Screen
         name="AgreementsList"
         component={AgreementsListScreen}

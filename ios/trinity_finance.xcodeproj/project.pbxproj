@@ -24,6 +24,8 @@
 		5DCACB8F33CDC322A6C60F78 /* libPods-trinity_finance.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-trinity_finance.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = trinity_finance/AppDelegate.swift; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = trinity_finance/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		E4F1B0C11A68108700A75B9A /* trinity_finance.debug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = trinity_finance.debug.entitlements; path = trinity_finance/trinity_finance.debug.entitlements; sourceTree = "<group>"; };
+		E4F1B0C21A68108700A75B9A /* trinity_finance.release.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = trinity_finance.release.entitlements; path = trinity_finance/trinity_finance.release.entitlements; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -47,6 +49,8 @@
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
+				E4F1B0C11A68108700A75B9A /* trinity_finance.debug.entitlements */,
+				E4F1B0C21A68108700A75B9A /* trinity_finance.release.entitlements */,
 			);
 			name = trinity_finance;
 			sourceTree = "<group>";
@@ -259,6 +263,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION = YES;
+				CODE_SIGN_ENTITLEMENTS = trinity_finance/trinity_finance.debug.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = trinity_finance/Info.plist;
@@ -289,6 +295,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION = YES;
+				CODE_SIGN_ENTITLEMENTS = trinity_finance/trinity_finance.release.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = trinity_finance/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;

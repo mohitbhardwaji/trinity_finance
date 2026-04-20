@@ -1,0 +1,232 @@
+{
+  "title": "Create agreement",
+  "subtitle": "Periodic interest + flexible principal — Interest is paid on a fixed rhythm (daily, monthly, quarterly, or a custom interval; use Custom with 7 days for weekly). Late payments may attract penalties as specified below.",
+  "form_id": "interest_periodic",
+  "version": 1,
+  "draft_label": "Save as draft",
+  "submit_label": "Save agreement",
+  "layout": {
+    "style": "cards",
+    "columns": 2,
+    "spacing": 12
+  },
+  "submit": {
+    "method": "POST",
+    "endpoint": "/functions/v1/create-loan",
+    "payload_mode": "create_loan",
+    "field_key_map": {
+      "notes": "notes",
+      "collateral_description": "collateral_notes",
+      "borrower_id": "borrower_id",
+      "agreement_title": "title",
+      "penalty_percent": "penalty_percent",
+      "timeline_months": "duration_days_fallback",
+      "principal_amount": "principal",
+      "repayment_frequency": "installment_type",
+      "end_date": "end_date",
+      "collateral_image_url": "collateral_images",
+      "interest_due_date": "interest_due_date",
+      "custom_frequency_days": "installment_interval_days",
+      "start_date": "start_date",
+      "require_borrower_consent": "require_borrower_consent",
+      "interest_or_profit_percent": "interest_rate"
+    },
+    "loan_type_map": {
+      "flat": "flat",
+      "profit_share": "profit_share",
+      "interest_periodic": "interest_periodic"
+    },
+    "exclude_fields": [
+      "borrower_preview_name",
+      "borrower_preview_phone",
+      "borrower_preview_email"
+    ],
+    "installment_type_map": {
+      "daily": "daily",
+      "custom": "custom",
+      "monthly": "monthly",
+      "quarterly": "quarterly"
+    }
+  },
+  "sections": [
+    {
+      "id": "borrower_section",
+      "icon": "people-outline",
+      "title": "Borrower",
+      "description": "Search and select borrower",
+      "fields": [
+        {
+          "key": "borrower_id",
+          "type": "borrower_select",
+          "label": "Borrower",
+          "required": true,
+          "placeholder": "Search by name or mobile"
+        },
+        {
+          "key": "borrower_preview_name",
+          "type": "text",
+          "label": "Borrower name",
+          "readonly": true,
+          "display_only": true
+        },
+        {
+          "key": "borrower_preview_phone",
+          "type": "text",
+          "label": "Borrower phone",
+          "readonly": true,
+          "display_only": true
+        },
+        {
+          "key": "borrower_preview_email",
+          "type": "text",
+          "label": "Borrower email",
+          "readonly": true,
+          "display_only": true
+        }
+      ]
+    },
+    {
+      "id": "agreement_meta",
+      "icon": "document-text-outline",
+      "title": "Agreement setup",
+      "fields": [
+        {
+          "key": "agreement_title",
+          "type": "text",
+          "label": "Agreement title",
+          "required": true,
+          "min_length": 3,
+          "max_length": 120,
+          "placeholder": "e.g. Working capital "
+        },
+        {
+          "key": "agreement_period",
+          "type": "date_range",
+          "label": "Agreement period",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "financial_terms",
+      "icon": "cash-outline",
+      "title": "Principal, interest & penalties",
+      "fields": [
+        {
+          "key": "principal_amount",
+          "type": "currency",
+          "label": "Total principal",
+          "currency": "INR",
+          "required": true,
+          "min": 1000,
+          "max": 100000000,
+          "step": 100,
+          "placeholder": "Enter amount"
+        },
+        {
+          "key": "interest_or_profit_percent",
+          "type": "percentage",
+          "label": "Periodic interest rate (%)",
+          "required": true,
+          "min": 0,
+          "max": 100,
+          "precision": 2,
+          "placeholder": "Enter percentage"
+        },
+        {
+          "key": "penalty_percent",
+          "type": "percentage",
+          "label": "Penalty %",
+          "required": false,
+          "default": 2,
+          "min": 0,
+          "max": 100,
+          "precision": 2,
+          "placeholder": "Enter percentage"
+        },
+        {
+          "key": "timeline_months",
+          "type": "number",
+          "label": "Overall timeline (months)",
+          "required": true,
+          "min": 1,
+          "max": 240,
+          "step": 1,
+          "placeholder": "Enter number of months"
+        }
+      ]
+    },
+    {
+      "id": "interest_rhythm",
+      "icon": "pulse-outline",
+      "title": "Interest payment rhythm",
+      "fields": [
+        {
+          "key": "interest_due_date",
+          "type": "date",
+          "label": "First interest due date",
+          "required": true
+        },
+        {
+          "key": "repayment_frequency",
+          "type": "radio",
+          "label": "How often is interest due?",
+          "required": true,
+          "default": "monthly",
+          "options": [
+            { "label": "Daily", "value": "daily" },
+            { "label": "Monthly", "value": "monthly" },
+            { "label": "Quarterly", "value": "quarterly" },
+            { "label": "Custom", "value": "custom" }
+          ]
+        },
+        {
+          "key": "custom_frequency_days",
+          "type": "number",
+          "label": "Custom interval (days)",
+          "required": false,
+          "min": 1,
+          "max": 365,
+          "default": 7,
+          "placeholder": "e.g. 7 days"
+        }
+      ]
+    },
+    {
+      "id": "security_misc",
+      "icon": "shield-outline",
+      "title": "Security & notes",
+      "fields": [
+        {
+          "key": "collateral",
+          "type": "textarea",
+          "label": "Collateral",
+          "required": false,
+          "max_length": 500,
+          "placeholder": "Optional collateral details"
+        },
+        {
+          "key": "notes",
+          "type": "textarea",
+          "label": "Internal notes",
+          "required": false,
+          "max_length": 1000,
+          "placeholder": "Optional notes for this agreement"
+        },
+        {
+          "key": "require_borrower_consent",
+          "type": "checkbox",
+          "label": "Require borrower digital consent",
+          "required": true,
+          "default": true
+        }
+      ]
+    }
+  ],
+  "conditional_rules": [],
+  "validation_messages": {
+    "required": "This field is required",
+    "invalid_date_range": "End date must be after start date",
+    "invalid_percentage": "Percentage must be between 0 and 100"
+  }
+}

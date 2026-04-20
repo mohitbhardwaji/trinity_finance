@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { colors } from '../../../theme';
+import type { AppColors } from '../../../theme/colors';
+import { useTheme } from '../../../theme';
 import type { Agreement } from '../../../types';
 
 export function FeaturedAgreementCard({
@@ -17,6 +18,8 @@ export function FeaturedAgreementCard({
   amountLabel: string;
   onPress: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeFeaturedAgreementCardStyles(colors), [colors]);
   return (
     <Pressable
       onPress={onPress}
@@ -46,7 +49,8 @@ export function FeaturedAgreementCard({
   );
 }
 
-const styles = StyleSheet.create({
+function makeFeaturedAgreementCardStyles(colors: AppColors) {
+  return StyleSheet.create({
   featureCard: {
     flexDirection: 'row',
     borderRadius: 22,
@@ -116,4 +120,5 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.35)',
     transform: [{ rotate: '25deg' }],
   },
-});
+  });
+}

@@ -9,7 +9,8 @@ import Svg, {
   Path,
   Stop,
 } from 'react-native-svg';
-import { colors } from '../../theme';
+import type { AppColors } from '../../theme/colors';
+import { useTheme } from '../../theme';
 
 const DEFAULT_X = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -70,10 +71,13 @@ export function EarningsVsPaymentsChart({
   peakIndex = 3,
   xLabels,
 }: EarningsVsPaymentsChartProps) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeChartStyles(colors), [colors]);
   const [layoutW, setLayoutW] = useState(0);
   const chartH = 172;
-  const padL = 44;
-  const padR = 10;
+  /** Tight insets so the plot uses nearly the full width (Y labels stay compact). */
+  const padL = 34;
+  const padR = 2;
   const padT = 10;
   const padB = 6;
   const tickCount = 5;
@@ -172,7 +176,7 @@ export function EarningsVsPaymentsChart({
               ) : null}
             </Svg>
           </View>
-          <View style={[styles.xRow, { paddingLeft: padL - 6, paddingRight: padR }]}>
+          <View style={[styles.xRow, { paddingLeft: padL - 4, paddingRight: padR }]}>
             {labels.map((label, i) => (
               <Text
                 key={`${label}-${i}`}
@@ -191,37 +195,39 @@ export function EarningsVsPaymentsChart({
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { width: '100%' },
-  chartArea: {
-    position: 'relative',
-    marginLeft: 0,
-  },
-  yLabel: {
-    position: 'absolute',
-    left: 0,
-    width: 40,
-    fontSize: 9,
-    color: colors.mutedText,
-    fontVariant: ['tabular-nums'],
-    textAlign: 'right',
-  },
-  svg: { position: 'absolute', left: 0, right: 0, top: 0 },
-  xRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 2,
-    gap: 2,
-  },
-  xLabel: {
-    flex: 1,
-    fontSize: 10,
-    color: colors.mutedText,
-    fontWeight: '500',
-    textAlign: 'center',
-  },
-  xLabelActive: {
-    color: colors.primary,
-    fontWeight: '700',
-  },
-});
+function makeChartStyles(colors: AppColors) {
+  return StyleSheet.create({
+    wrap: { width: '100%' },
+    chartArea: {
+      position: 'relative',
+      marginLeft: 0,
+    },
+    yLabel: {
+      position: 'absolute',
+      left: 0,
+      width: 30,
+      fontSize: 9,
+      color: colors.mutedText,
+      fontVariant: ['tabular-nums'],
+      textAlign: 'right',
+    },
+    svg: { position: 'absolute', left: 0, right: 0, top: 0 },
+    xRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginTop: 2,
+      gap: 2,
+    },
+    xLabel: {
+      flex: 1,
+      fontSize: 10,
+      color: colors.mutedText,
+      fontWeight: '500',
+      textAlign: 'center',
+    },
+    xLabelActive: {
+      color: colors.primary,
+      fontWeight: '700',
+    },
+  });
+}

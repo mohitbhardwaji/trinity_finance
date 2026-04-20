@@ -1,17 +1,49 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { configureStore } from '@reduxjs/toolkit';
+import { configureStore, createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit';
 import agreementsReducer, {
+  logout,
   mergeAgreementsWithDemoSeed,
   mergeBorrowerLensWithDemoSeed,
   mergeBorrowerNoticesWithDemoSeed,
   rehydrateState,
+  setAuthProfileStatus,
+  setAuthSession,
 } from './agreementsSlice';
-import { Agreement, AppStateShape, BorrowerLensEntry, BorrowerReminderNotice } from '../types';
+import { syncOneSignalUser } from '../push/oneSignalUser';
+import {
+  Agreement,
+  AppStateShape,
+  AuthBackendRole,
+  BorrowerLensEntry,
+  BorrowerReminderNotice,
+} from '../types';
 
 const STORAGE_KEY = 'trinity-finance-app-state-v1';
 
+const oneSignalListener = createListenerMiddleware();
+
+oneSignalListener.startListening({
+  matcher: isAnyOf(setAuthSession, setAuthProfileStatus, logout, rehydrateState),
+  effect: (action, listenerApi) => {
+    if (logout.match(action)) {
+      syncOneSignalUser(null);
+      return;
+    }
+    const state = (
+      rehydrateState.match(action) ? action.payload : listenerApi.getState()
+    ) as AppStateShape;
+    if (state.auth.isLoggedIn && state.currentUserId) {
+      syncOneSignalUser(state.currentUserId);
+    } else {
+      syncOneSignalUser(null);
+    }
+  },
+});
+
 export const store = configureStore({
   reducer: agreementsReducer,
+  middleware: getDefaultMiddleware =>
+    getDefaultMiddleware().prepend(oneSignalListener.middleware),
 });
 
 export type RootState = ReturnType<typeof store.getState>;
@@ -39,6 +71,17 @@ export const loadPersistedState = async () => {
         auth: {
           isLoggedIn: parsed.auth?.isLoggedIn ?? false,
           persona: parsed.auth?.persona === 'Borrower' ? 'Borrower' : 'Lender',
+          accessToken: parsed.auth?.accessToken,
+          refreshToken: parsed.auth?.refreshToken,
+          phone: parsed.auth?.phone,
+          onboardingCompleted: parsed.auth?.onboardingCompleted ?? false,
+          isVerified: parsed.auth?.isVerified ?? false,
+          fullName: parsed.auth?.fullName,
+          email: parsed.auth?.email,
+          address: parsed.auth?.address,
+          backendRole: ['lender', 'borrower', 'admin'].includes(String(parsed.auth?.backendRole))
+            ? (parsed.auth?.backendRole as AuthBackendRole)
+            : undefined,
         },
         borrowerLens: mergeBorrowerLensWithDemoSeed(parsedLens),
         borrowerReminderNotices: mergeBorrowerNoticesWithDemoSeed(

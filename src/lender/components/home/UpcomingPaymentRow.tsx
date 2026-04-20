@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors } from '../../../theme';
+import type { AppColors } from '../../../theme/colors';
+import { useTheme } from '../../../theme';
 import { formatInr, initials } from '../../../utils/currency';
 import type { UpcomingPayRow } from '../../utils/lenderHomeLists';
 import { formatDueLabel, parseLocalDay, startOfDay } from '../../utils/lenderHomeLists';
@@ -18,8 +19,19 @@ export function UpcomingPaymentRow({
   featured?: boolean;
   onPress: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeUpcomingPaymentRowStyles(colors), [colors]);
   const due = parseLocalDay(row.dueDate);
   const isOverdue = due < startOfDay(new Date());
+  const hasBorrower = Boolean(row.borrowerName?.trim());
+  const headline = hasBorrower ? row.borrowerName : row.agreementTitle;
+  const duePart = `${formatDueLabel(row.dueDate)}${isOverdue ? ' · Overdue' : ''}`;
+  const secondary = hasBorrower
+    ? duePart
+    : row.statusLabel
+      ? `${duePart} · ${row.statusLabel}`
+      : duePart;
+  const tertiary = hasBorrower ? row.agreementTitle : null;
   return (
     <Pressable
       onPress={onPress}
@@ -29,29 +41,31 @@ export function UpcomingPaymentRow({
         pressed && styles.rowPressed,
       ]}
       accessibilityRole="button"
-      accessibilityLabel={`${row.borrowerName}, due ${formatDueLabel(row.dueDate)}`}
+      accessibilityLabel={`${headline}, ${secondary}`}
     >
       <View style={[styles.avatar, { borderColor: AVATAR_RING[index % AVATAR_RING.length] }]}>
-        <Text style={styles.avatarText}>{initials(row.borrowerName)}</Text>
+        <Text style={styles.avatarText}>{initials(headline)}</Text>
       </View>
       <View style={styles.mid}>
         <Text style={styles.primary} numberOfLines={1}>
-          {row.borrowerName}
+          {headline}
         </Text>
-        <Text style={styles.secondary} numberOfLines={1}>
-          {formatDueLabel(row.dueDate)}
-          {isOverdue ? ' · Overdue' : ''}
+        <Text style={styles.secondary} numberOfLines={2}>
+          {secondary}
         </Text>
-        <Text style={styles.tertiary} numberOfLines={1}>
-          {row.agreementTitle}
-        </Text>
+        {tertiary ? (
+          <Text style={styles.tertiary} numberOfLines={1}>
+            {tertiary}
+          </Text>
+        ) : null}
       </View>
       <Text style={[styles.amount, isOverdue && styles.amountOverdue]}>{formatInr(row.amount)}</Text>
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+function makeUpcomingPaymentRowStyles(colors: AppColors) {
+  return StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -88,4 +102,5 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   amountOverdue: { color: colors.danger },
-});
+  });
+}

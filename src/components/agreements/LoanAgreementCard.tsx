@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { colors } from '../../theme';
+import Ionicons from 'react-native-vector-icons/Ionicons';
+import type { AppColors } from '../../theme/colors';
+import { useTheme } from '../../theme';
 import type { Agreement } from '../../types';
 import { formatInrDetailed } from '../../utils/currency';
 
@@ -33,9 +35,13 @@ type Props = {
   variant: 'lender' | 'borrower';
   onViewDetails: () => void;
   onTransact: () => void;
+  /** When set (lender list), shows a flag control that opens confirmation in the parent. */
+  onLoanFlagPress?: () => void;
 };
 
-export function LoanAgreementCard({ agreement, variant, onViewDetails, onTransact }: Props) {
+export function LoanAgreementCard({ agreement, variant, onViewDetails, onTransact, onLoanFlagPress }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeLoanAgreementCardStyles(colors), [colors]);
   const [pillW, setPillW] = useState(0);
   const btnH = 46;
   const baseId = agreement.id.replace(/[^a-z0-9]/gi, '');
@@ -57,17 +63,46 @@ export function LoanAgreementCard({ agreement, variant, onViewDetails, onTransac
     setPillW(Math.floor(e.nativeEvent.layout.width));
   };
 
+  const flagged = Boolean(agreement.isFlagged);
+
   return (
-    <View style={styles.cardShadow}>
+    <View
+      style={[
+        styles.cardShadow,
+        flagged && {
+          borderWidth: 2,
+          borderColor: colors.warningText,
+        },
+      ]}
+    >
       <View style={styles.cardSurface}>
-        <View style={styles.cardInner}>
+        <View style={[styles.cardInner, flagged && { backgroundColor: colors.warningSoft }]}>
           <View style={styles.header}>
-            <Text style={styles.title} numberOfLines={1}>
-              {agreement.title}
-            </Text>
-            <Text style={styles.refId} numberOfLines={1}>
-              {displayRef(agreement.id)}
-            </Text>
+            <View style={styles.headerTitleRow}>
+              <View style={styles.headerTitleText}>
+                <Text style={styles.title} numberOfLines={1}>
+                  {agreement.title}
+                </Text>
+                <Text style={styles.refId} numberOfLines={1}>
+                  {displayRef(agreement.id)}
+                </Text>
+              </View>
+              {variant === 'lender' && onLoanFlagPress ? (
+                <Pressable
+                  onPress={onLoanFlagPress}
+                  hitSlop={10}
+                  style={({ pressed }) => [styles.flagHit, pressed && { opacity: 0.85 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={flagged ? 'Change loan flag, loan is flagged' : 'Flag this loan'}
+                >
+                  <Ionicons
+                    name={flagged ? 'flag' : 'flag-outline'}
+                    size={22}
+                    color={flagged ? colors.warningText : colors.mutedText}
+                  />
+                </Pressable>
+              ) : null}
+            </View>
           </View>
           <View style={styles.divider} />
 
@@ -166,7 +201,8 @@ export function LoanAgreementCard({ agreement, variant, onViewDetails, onTransac
 
 const R = 20;
 
-const styles = StyleSheet.create({
+function makeLoanAgreementCardStyles(colors: AppColors) {
+  return StyleSheet.create({
   cardShadow: {
     marginBottom: 18,
     borderRadius: R,
@@ -189,6 +225,19 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cardInnerTint,
   },
   header: { gap: 5 },
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  headerTitleText: { flex: 1, minWidth: 0, gap: 5 },
+  flagHit: {
+    padding: 6,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   title: {
     fontSize: 18,
     fontWeight: '800',
@@ -331,4 +380,5 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.3,
   },
-});
+  });
+}

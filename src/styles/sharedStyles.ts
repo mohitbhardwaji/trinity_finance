@@ -1,7 +1,8 @@
 import { StyleSheet } from 'react-native';
-import { colors } from '../theme';
+import type { AppColors } from '../theme/colors';
 
-export const sharedStyles = StyleSheet.create({
+export function createSharedStyles(colors: AppColors) {
+  return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   screenCenter: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.bg },
   listContent: { padding: 16, gap: 12, paddingBottom: 100 },
@@ -295,4 +296,5 @@ export const sharedStyles = StyleSheet.create({
   modalTitle: { fontSize: 16, fontWeight: '800', color: colors.text, marginBottom: 8 },
   modalRow: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
   modalRowText: { fontSize: 14, color: colors.text },
-});
+  });
+}

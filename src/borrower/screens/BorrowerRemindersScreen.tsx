@@ -1,16 +1,32 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { useAppSelector } from '../../store/hooks';
-import { sharedStyles } from '../../styles/sharedStyles';
-import { colors } from '../../theme';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { setAuthTokens } from '../../store/agreementsSlice';
+import { getRemindersWithRefresh, type LenderReminderApiRow } from '../../auth/api';
+import { useErrorToast } from '../../components/ErrorToastProvider';
+import { buildAppRefreshControl } from '../../components/AppRefreshControl';
+import { RefreshableScrollView } from '../../components/RefreshableScrollView';
+import { isScrollNearBottom } from '../../utils/scrollPagination';
+import type { AppColors } from '../../theme/colors';
+import { useSharedStyles, useTheme } from '../../theme';
 import { formatInr } from '../../utils/currency';
 import type { Agreement, BorrowerReminderNotice } from '../../types';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+type BorrowerRemindersStyles = ReturnType<typeof makeBorrowerRemindersStyles>;
 
 function startOfDay(d: Date): Date {
   const x = new Date(d.getTime());
@@ -76,13 +92,57 @@ type InstalmentRow = {
   lenderPhone: string;
   overdue: boolean;
   daysDiff: number;
+  timelineLabel?: string;
 };
 
 function rowKey(r: InstalmentRow): string {
   return `${r.agreementId}-${r.paymentId}`;
 }
 
+function mergeInstalmentRows(prev: InstalmentRow[], incoming: InstalmentRow[]): InstalmentRow[] {
+  const keys = new Set(prev.map(rowKey));
+  const out = [...prev];
+  for (const r of incoming) {
+    const k = rowKey(r);
+    if (!keys.has(k)) {
+      keys.add(k);
+      out.push(r);
+    }
+  }
+  return out;
+}
+
+function parseInrFromReminderMessage(message: string): number | null {
+  const m = message.match(/₹\s*([\d,.]+)/);
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+function apiReminderToBorrowerRow(item: LenderReminderApiRow, overdue: boolean): InstalmentRow {
+  const dueDate = item.due_date;
+  const today = startOfDay(new Date());
+  const due = parseLocalDay(dueDate);
+  const daysDiff = Number.isNaN(due.getTime())
+    ? 0
+    : Math.round((due.getTime() - today.getTime()) / 86400000);
+  return {
+    agreementId: item.loan_id,
+    agreementTitle: item.loan_title || 'Loan',
+    paymentId: item.reminder_id,
+    dueDate,
+    amount: parseInrFromReminderMessage(item.message) ?? 0,
+    lenderName: item.lender_name,
+    lenderPhone: item.lender_phone,
+    overdue,
+    daysDiff,
+    timelineLabel: item.label?.trim() || undefined,
+  };
+}
+
 function BorrowerInstalmentCard({
+  styles,
+  colors,
   row,
   waTapCount,
   inboxHints,
@@ -90,6 +150,8 @@ function BorrowerInstalmentCard({
   onMessageLender,
   onCallLender,
 }: {
+  styles: BorrowerRemindersStyles;
+  colors: AppColors;
   row: InstalmentRow;
   waTapCount: number;
   inboxHints: number;
@@ -140,7 +202,7 @@ function BorrowerInstalmentCard({
               style={[styles.metricValue, row.overdue ? styles.metricValueAlert : styles.metricValueOk]}
               numberOfLines={2}
             >
-              {daysLabel(row.daysDiff, row.overdue)}
+              {row.timelineLabel ?? daysLabel(row.daysDiff, row.overdue)}
             </Text>
           </View>
         </View>
@@ -193,11 +255,15 @@ function BorrowerInstalmentCard({
 }
 
 function LenderNoticeCard({
+  styles,
+  colors,
   notice,
   lenderPhone,
   onOpenAgreement,
   onWhatsApp,
 }: {
+  styles: BorrowerRemindersStyles;
+  colors: AppColors;
   notice: BorrowerReminderNotice;
   lenderPhone: string;
   onOpenAgreement: () => void;
@@ -275,9 +341,22 @@ function LenderNoticeCard({
 }
 
 export function BorrowerRemindersScreen() {
+  const sharedStyles = useSharedStyles();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeBorrowerRemindersStyles(colors), [colors]);
   const navigation = useNavigation();
+  const dispatch = useAppDispatch();
+  const { accessToken, refreshToken } = useAppSelector(s => s.auth);
   const { agreements, currentUserId, borrowerReminderNotices } = useAppSelector(s => s);
+  const { showErrorToast } = useErrorToast();
   const [waCounts, setWaCounts] = useState<Record<string, number>>({});
+  const [overdueRows, setOverdueRows] = useState<InstalmentRow[]>([]);
+  const [upcomingRows, setUpcomingRows] = useState<InstalmentRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [remindersPage, setRemindersPage] = useState(1);
+  const [remindersHasMore, setRemindersHasMore] = useState(false);
+  const [loadingMoreReminders, setLoadingMoreReminders] = useState(false);
 
   const agreementById = useMemo(() => {
     const m = new Map<string, Agreement>();
@@ -285,33 +364,105 @@ export function BorrowerRemindersScreen() {
     return m;
   }, [agreements]);
 
-  const { overdueRows, upcomingRows } = useMemo(() => {
-    const today = startOfDay(new Date());
-    const rows: InstalmentRow[] = [];
-    agreements.forEach(a => {
-      if (a.borrower.id !== currentUserId) return;
-      a.payments.forEach(p => {
-        if (p.status !== 'Pending') return;
-        const due = parseLocalDay(p.dueDate);
-        const daysDiff = Math.round((due.getTime() - today.getTime()) / 86400000);
-        rows.push({
-          agreementId: a.id,
-          agreementTitle: a.title,
-          paymentId: p.id,
-          dueDate: p.dueDate,
-          amount: p.amount,
-          method: p.method,
-          lenderName: a.lender.name,
-          lenderPhone: a.lender.phone,
-          overdue: daysDiff < 0,
-          daysDiff,
-        });
-      });
-    });
-    const overdueRows = rows.filter(r => r.overdue).sort((x, y) => x.dueDate.localeCompare(y.dueDate));
-    const upcomingRows = rows.filter(r => !r.overdue).sort((x, y) => x.dueDate.localeCompare(y.dueDate));
-    return { overdueRows, upcomingRows };
-  }, [agreements, currentUserId]);
+  const readRemindersHasMore = useCallback(
+    (page: number, totalPages: number, limit: number, overdueCount: number, upcomingCount: number) => {
+      if (totalPages > 0) return page < totalPages;
+      return overdueCount + upcomingCount >= limit;
+    },
+    [],
+  );
+
+  const loadReminders = useCallback(
+    async (mode: 'initial' | 'refresh') => {
+      if (!accessToken || !refreshToken) {
+        setOverdueRows([]);
+        setUpcomingRows([]);
+        setRemindersPage(1);
+        setRemindersHasMore(false);
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+      if (mode === 'initial') setLoading(true);
+      else setRefreshing(true);
+      try {
+        const result = await getRemindersWithRefresh({ accessToken, refreshToken }, { page: 1 });
+        dispatch(
+          setAuthTokens({
+            accessToken: result.session.accessToken,
+            refreshToken: result.session.refreshToken,
+          }),
+        );
+        setOverdueRows(result.data.overdue.map(r => apiReminderToBorrowerRow(r, true)));
+        setUpcomingRows(result.data.upcoming.map(r => apiReminderToBorrowerRow(r, false)));
+        const { page, total_pages, limit } = result.data.pagination;
+        setRemindersPage(page);
+        setRemindersHasMore(
+          readRemindersHasMore(
+            page,
+            total_pages,
+            limit,
+            result.data.overdue.length,
+            result.data.upcoming.length,
+          ),
+        );
+      } catch (e) {
+        showErrorToast(e instanceof Error ? e.message : 'Could not load reminders');
+        setOverdueRows([]);
+        setUpcomingRows([]);
+        setRemindersPage(1);
+        setRemindersHasMore(false);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [accessToken, refreshToken, dispatch, readRemindersHasMore, showErrorToast],
+  );
+
+  const loadMoreReminders = useCallback(async () => {
+    if (!remindersHasMore || loadingMoreReminders || loading || !accessToken || !refreshToken) return;
+    const nextPage = remindersPage + 1;
+    setLoadingMoreReminders(true);
+    try {
+      const result = await getRemindersWithRefresh({ accessToken, refreshToken }, { page: nextPage });
+      dispatch(
+        setAuthTokens({
+          accessToken: result.session.accessToken,
+          refreshToken: result.session.refreshToken,
+        }),
+      );
+      const od = result.data.overdue.map(r => apiReminderToBorrowerRow(r, true));
+      const up = result.data.upcoming.map(r => apiReminderToBorrowerRow(r, false));
+      setOverdueRows(prev => mergeInstalmentRows(prev, od));
+      setUpcomingRows(prev => mergeInstalmentRows(prev, up));
+      const { page, total_pages, limit } = result.data.pagination;
+      setRemindersPage(page);
+      setRemindersHasMore(
+        readRemindersHasMore(page, total_pages, limit, result.data.overdue.length, result.data.upcoming.length),
+      );
+    } catch (e) {
+      showErrorToast(e instanceof Error ? e.message : 'Could not load more reminders');
+    } finally {
+      setLoadingMoreReminders(false);
+    }
+  }, [
+    accessToken,
+    refreshToken,
+    dispatch,
+    loading,
+    loadingMoreReminders,
+    readRemindersHasMore,
+    remindersHasMore,
+    remindersPage,
+    showErrorToast,
+  ]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadReminders('initial');
+    }, [loadReminders]),
+  );
 
   const lenderNotices = useMemo(() => {
     return borrowerReminderNotices
@@ -331,9 +482,11 @@ export function BorrowerRemindersScreen() {
     setWaCounts(prev => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
     const phone = digitsOnly(row.lenderPhone);
     const first = row.lenderName.split(/\s+/)[0] ?? 'there';
-    const msg = encodeURIComponent(
-      `Hi ${first}, about ${row.agreementTitle}: my instalment of ${formatInr(row.amount)} is due on ${formatDueLabel(row.dueDate)}. Sharing an update.`,
-    );
+    const dueLine =
+      row.amount > 0
+        ? `my instalment of ${formatInr(row.amount)} is due on ${formatDueLabel(row.dueDate)}`
+        : `my instalment due on ${formatDueLabel(row.dueDate)}`;
+    const msg = encodeURIComponent(`Hi ${first}, about ${row.agreementTitle}: ${dueLine}. Sharing an update.`);
     if (phone.length >= 10) {
       void Linking.openURL(`https://wa.me/${phone}?text=${msg}`).catch(() => {});
     }
@@ -367,28 +520,41 @@ export function BorrowerRemindersScreen() {
 
   return (
     <SafeAreaView style={sharedStyles.screen} edges={['bottom', 'left', 'right']}>
-      <ScrollView
+      <RefreshableScrollView
         style={sharedStyles.screen}
         contentContainerStyle={[sharedStyles.listContent, styles.scrollContent]}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={e => {
+          if (isScrollNearBottom(e)) void loadMoreReminders();
+        }}
+        refreshControl={buildAppRefreshControl({ colors, refreshing, onRefresh: () => void loadReminders('refresh') })}
       >
         <View style={[sharedStyles.cardElevated, styles.heroCard]}>
           <Text style={sharedStyles.sectionTitle}>Reminders</Text>
           <Text style={sharedStyles.metaText}>
-            Pending instalments you owe. Overdue items show an alert icon; upcoming ones use a calendar icon — same
-            layout as the lender view, tuned for your side.
+            Pending instalments you owe (from your account). Pull down to refresh.
           </Text>
         </View>
 
+        {loading ? (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={styles.loadingText}>Loading reminders…</Text>
+          </View>
+        ) : null}
+
         <Text style={styles.sectionHeading}>Overdue</Text>
-        {overdueRows.length === 0 ? (
+        {!loading && overdueRows.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>No overdue pending payments.</Text>
           </View>
-        ) : (
+        ) : !loading ? (
           overdueRows.map(row => (
             <BorrowerInstalmentCard
-              key={rowKey(row)}
+              key={`od-${row.paymentId}`}
+              styles={styles}
+              colors={colors}
               row={row}
               waTapCount={waCounts[rowKey(row)] ?? 0}
               inboxHints={inboxCountForRow(row.agreementId, row.paymentId)}
@@ -397,17 +563,19 @@ export function BorrowerRemindersScreen() {
               onCallLender={() => handleCallLender(row)}
             />
           ))
-        )}
+        ) : null}
 
         <Text style={[styles.sectionHeading, { marginTop: overdueRows.length ? 4 : 0 }]}>Upcoming</Text>
-        {upcomingRows.length === 0 ? (
+        {!loading && upcomingRows.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>No future pending instalments.</Text>
           </View>
-        ) : (
+        ) : !loading ? (
           upcomingRows.map(row => (
             <BorrowerInstalmentCard
-              key={rowKey(row)}
+              key={`up-${row.paymentId}`}
+              styles={styles}
+              colors={colors}
               row={row}
               waTapCount={waCounts[rowKey(row)] ?? 0}
               inboxHints={inboxCountForRow(row.agreementId, row.paymentId)}
@@ -416,7 +584,7 @@ export function BorrowerRemindersScreen() {
               onCallLender={() => handleCallLender(row)}
             />
           ))
-        )}
+        ) : null}
 
         <Text style={[styles.sectionHeading, { marginTop: 8 }]}>From your lenders</Text>
         {lenderNotices.length === 0 ? (
@@ -427,6 +595,8 @@ export function BorrowerRemindersScreen() {
           lenderNotices.map(notice => (
             <LenderNoticeCard
               key={notice.id}
+              styles={styles}
+              colors={colors}
               notice={notice}
               lenderPhone={agreementById.get(notice.agreementId)?.lender.phone ?? ''}
               onOpenAgreement={() => openAgreement(notice.agreementId)}
@@ -434,15 +604,30 @@ export function BorrowerRemindersScreen() {
             />
           ))
         )}
-      </ScrollView>
+
+        {loadingMoreReminders ? (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={styles.loadingText}>Loading more…</Text>
+          </View>
+        ) : null}
+      </RefreshableScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+function makeBorrowerRemindersStyles(colors: AppColors) {
+  return StyleSheet.create({
   scrollContent: {
     paddingTop: 6,
   },
+  loadingWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 24,
+    gap: 10,
+  },
+  loadingText: { fontSize: 13, color: colors.mutedText, fontWeight: '600' },
   heroCard: {
     backgroundColor: colors.white,
     borderColor: colors.border,
@@ -678,4 +863,5 @@ const styles = StyleSheet.create({
     }),
   },
   emptyText: { fontSize: 13, color: colors.mutedText, textAlign: 'center' },
-});
+  });
+}

@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { colors } from '../../../theme';
+import type { AppColors } from '../../../theme/colors';
+import { useTheme } from '../../../theme';
 
 export function HomeSeeAllHeader({ title }: { title: string }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeHomeSeeAllHeaderStyles(colors), [colors]);
   const navigation = useNavigation();
   return (
     <View style={styles.row}>
@@ -25,7 +28,8 @@ export function HomeSeeAllHeader({ title }: { title: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+function makeHomeSeeAllHeaderStyles(colors: AppColors) {
+  return StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -42,4 +46,5 @@ const styles = StyleSheet.create({
     color: colors.text,
     letterSpacing: -0.2,
   },
-});
+  });
+}

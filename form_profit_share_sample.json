@@ -1,0 +1,245 @@
+{
+  "title": "Create agreement",
+  "subtitle": "Profit sharing — You (the lender) provide funds to the borrower for a business or stock activity. An agreed portion of profit (X%) is treated as the shared profit pool; you receive an agreed cut (Y%) of that pool. After profit-sharing settlements, the borrower returns the principal within the agreed timeline.",
+  "form_id": "profit_share",
+  "version": 1,
+  "draft_label": "Save as draft",
+  "submit_label": "Save agreement",
+  "layout": {
+    "style": "cards",
+    "columns": 2,
+    "spacing": 12
+  },
+  "submit": {
+    "method": "POST",
+    "endpoint": "/functions/v1/create-loan",
+    "payload_mode": "create_loan",
+    "field_key_map": {
+      "notes": "notes",
+      "collateral_description": "collateral_notes",
+      "borrower_id": "borrower_id",
+      "agreement_title": "title",
+      "penalty_percent": "penalty_percent",
+      "timeline_months": "duration_days_fallback",
+      "principal_amount": "principal",
+      "repayment_frequency": "installment_type",
+      "end_date": "end_date",
+      "collateral_image_url": "collateral_images",
+      "custom_frequency_days": "installment_interval_days",
+      "start_date": "start_date",
+      "require_borrower_consent": "require_borrower_consent",
+      "interest_or_profit_percent": "interest_rate",
+      "venture_funding_purpose": "venture_funding_purpose",
+      "lender_profit_cut_percent": "lender_profit_cut_percent",
+      "principal_return_notes": "principal_return_notes"
+    },
+    "loan_type_map": {
+      "flat": "flat",
+      "profit_share": "profit_sharing",
+      "interest_periodic": "interest_periodic"
+    },
+    "exclude_fields": [
+      "borrower_preview_name",
+      "borrower_preview_phone",
+      "borrower_preview_email"
+    ],
+    "installment_type_map": {
+      "daily": "daily",
+      "custom": "custom",
+      "monthly": "monthly",
+      "quarterly": "quarterly"
+    }
+  },
+  "sections": [
+    {
+      "id": "borrower_section",
+      "icon": "people-outline",
+      "title": "Borrower",
+      "description": "Search and select borrower (party receiving funds)",
+      "fields": [
+        {
+          "key": "borrower_id",
+          "type": "borrower_select",
+          "label": "Borrower",
+          "required": true,
+          "placeholder": "Search by name or mobile"
+        },
+        {
+          "key": "borrower_preview_name",
+          "type": "text",
+          "label": "Borrower name",
+          "readonly": true,
+          "display_only": true
+        },
+        {
+          "key": "borrower_preview_phone",
+          "type": "text",
+          "label": "Borrower phone",
+          "readonly": true,
+          "display_only": true
+        },
+        {
+          "key": "borrower_preview_email",
+          "type": "text",
+          "label": "Borrower email",
+          "readonly": true,
+          "display_only": true
+        }
+      ]
+    },
+    {
+      "id": "agreement_meta",
+      "icon": "document-text-outline",
+      "title": "Agreement setup",
+      "fields": [
+        {
+          "key": "agreement_title",
+          "type": "text",
+          "label": "Agreement title",
+          "required": true,
+          "min_length": 3,
+          "max_length": 120,
+          "placeholder": "e.g. Stock partnership — Q2 cycle"
+        },
+        {
+          "key": "agreement_period",
+          "type": "date_range",
+          "label": "Agreement period",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "venture_use",
+      "icon": "briefcase-outline",
+      "title": "Funding use",
+      "fields": [
+        {
+          "key": "venture_funding_purpose",
+          "type": "textarea",
+          "label": "Business or stock activity funded",
+          "required": true,
+          "max_length": 1200,
+          "placeholder": "Describe how funds will be used (e.g. inventory, trading capital, specific business line)."
+        }
+      ]
+    },
+    {
+      "id": "profit_terms",
+      "icon": "trending-up-outline",
+      "title": "Profit sharing (X and Y)",
+      "fields": [
+        {
+          "key": "interest_or_profit_percent",
+          "type": "percentage",
+          "label": "Profit pool (X%) — share of profit attributed to the pool",
+          "required": true,
+          "min": 0,
+          "max": 100,
+          "precision": 2
+        },
+        {
+          "key": "lender_profit_cut_percent",
+          "type": "percentage",
+          "label": "Your cut (Y%) — your share of that profit pool",
+          "required": true,
+          "min": 0,
+          "max": 100,
+          "precision": 2
+        },
+        {
+          "key": "repayment_frequency",
+          "type": "radio",
+          "label": "Profit settlement / reporting cadence",
+          "required": true,
+          "default": "monthly",
+          "options": [
+            { "label": "Monthly", "value": "monthly" },
+            { "label": "Quarterly", "value": "quarterly" },
+            { "label": "Custom interval (days)", "value": "custom" }
+          ]
+        },
+        {
+          "key": "custom_frequency_days",
+          "type": "number",
+          "label": "Custom interval (days)",
+          "required": false,
+          "min": 1,
+          "max": 365,
+          "placeholder": "Required when cadence is Custom"
+        }
+      ]
+    },
+    {
+      "id": "principal_return",
+      "icon": "wallet-outline",
+      "title": "Principal & timeline",
+      "fields": [
+        {
+          "key": "principal_amount",
+          "type": "currency",
+          "label": "Principal to return (after profit sharing)",
+          "currency": "INR",
+          "required": true,
+          "min": 1000,
+          "max": 100000000,
+          "step": 100,
+          "placeholder": "Enter amount"
+        },
+        {
+          "key": "timeline_months",
+          "type": "number",
+          "label": "Time to return principal (months)",
+          "required": true,
+          "min": 1,
+          "max": 240,
+          "step": 1
+        },
+        {
+          "key": "principal_return_notes",
+          "type": "textarea",
+          "label": "Principal repayment milestones",
+          "required": false,
+          "max_length": 800,
+          "placeholder": "e.g. Full principal due within 30 days of final profit settlement; or instalment schedule after sharing period."
+        }
+      ]
+    },
+    {
+      "id": "security_misc",
+      "icon": "shield-outline",
+      "title": "Security & notes",
+      "fields": [
+        {
+          "key": "collateral",
+          "type": "textarea",
+          "label": "Collateral",
+          "required": false,
+          "max_length": 500,
+          "placeholder": "Optional collateral details"
+        },
+        {
+          "key": "notes",
+          "type": "textarea",
+          "label": "Internal notes",
+          "required": false,
+          "max_length": 1000,
+          "placeholder": "Optional notes for this agreement"
+        },
+        {
+          "key": "require_borrower_consent",
+          "type": "checkbox",
+          "label": "Require borrower digital consent",
+          "required": true,
+          "default": true
+        }
+      ]
+    }
+  ],
+  "conditional_rules": [],
+  "validation_messages": {
+    "required": "This field is required",
+    "invalid_date_range": "End date must be after start date",
+    "invalid_percentage": "Percentage must be between 0 and 100"
+  }
+}

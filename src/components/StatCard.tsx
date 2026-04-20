@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import { sharedStyles } from '../styles/sharedStyles';
+import { useSharedStyles } from '../theme';
 
 export function StatCard({
   label,
@@ -15,6 +15,7 @@ export function StatCard({
   backgroundColor: string;
   warning?: boolean;
 }) {
+  const sharedStyles = useSharedStyles();
   return (
     <View
       style={[

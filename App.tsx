@@ -1,12 +1,57 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StatusBar, StyleSheet, Text, View } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { DarkTheme as NavDarkTheme, DefaultTheme as NavDefaultTheme, NavigationContainer, type Theme as NavigationTheme } from '@react-navigation/native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Provider } from 'react-redux';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Feather from 'react-native-vector-icons/Feather';
-import { colors } from './src/theme';
+import { ThemeProvider, useTheme } from './src/theme';
 import { loadPersistedState, store } from './src/store';
 import { RootNavigator } from './src/navigation/RootNavigator';
+import { ErrorToastProvider } from './src/components/ErrorToastProvider';
+import { initOneSignal } from './src/push/initOneSignal';
+
+function AppLoadingView() {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.centered, { backgroundColor: colors.bg }]}>
+      <Text style={[styles.loadingText, { color: colors.text }]}>Loading Raghav Capital...</Text>
+    </View>
+  );
+}
+
+function ThemedRoot() {
+  const { colors, isDark } = useTheme();
+
+  const navigationTheme = useMemo((): NavigationTheme => {
+    const base = isDark ? NavDarkTheme : NavDefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: colors.primary,
+        background: colors.bg,
+        card: colors.white,
+        text: colors.text,
+        border: colors.border,
+        notification: colors.danger,
+      },
+    };
+  }, [colors, isDark]);
+
+  return (
+    <>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.bg} />
+      <ErrorToastProvider>
+        <NavigationContainer theme={navigationTheme}>
+          <View style={styles.navRoot}>
+            <RootNavigator />
+          </View>
+        </NavigationContainer>
+      </ErrorToastProvider>
+    </>
+  );
+}
 
 function App() {
   const [ready, setReady] = useState(false);
@@ -23,31 +68,27 @@ function App() {
     }
   }, []);
 
-  if (!ready) {
-    return (
-      <SafeAreaProvider>
-        <View style={styles.centered}>
-          <Text style={styles.loadingText}>Loading Raghav Capital...</Text>
-        </View>
-      </SafeAreaProvider>
-    );
-  }
+  useEffect(() => {
+    initOneSignal();
+  }, []);
 
   return (
-    <SafeAreaProvider>
-      <Provider store={store}>
-        <StatusBar barStyle="dark-content" backgroundColor={colors.bg} />
-        <NavigationContainer>
-          <RootNavigator />
-        </NavigationContainer>
-      </Provider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.navRoot}>
+      <SafeAreaProvider style={styles.navRoot}>
+        <Provider store={store}>
+          <ThemeProvider>
+            {!ready ? <AppLoadingView /> : <ThemedRoot />}
+          </ThemeProvider>
+        </Provider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.bg },
-  loadingText: { color: colors.text, fontSize: 16, fontWeight: '600' },
+  navRoot: { flex: 1 },
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  loadingText: { fontSize: 16, fontWeight: '600' },
 });
 
 export default App;
