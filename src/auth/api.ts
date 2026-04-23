@@ -166,6 +166,13 @@ export interface BorrowerDetailsResponse {
   rating?: number | null;
   reason?: string | null;
   loans: BorrowerLoanRow[];
+  graph?: Array<{
+    period: string;
+    total_repayment: number;
+    label?: string;
+    principal_repayment?: number;
+    interest_repayment?: number;
+  }>;
 }
 
 export interface AgreementsApiRow {
@@ -236,12 +243,43 @@ export interface LenderDashboardFocusRow {
   status: string;
 }
 
+/**
+ * One time bucket in `lender-dashboard` → `trend[]` for the collections chart.
+ * Backend should return a new array when `?type=daily|weekly|monthly|yearly` changes (see `LenderDashboardResponse`).
+ */
+export interface LenderDashboardTrendRow {
+  /** Bucket key (e.g. ISO date, `YYYY-MM`, week id). Required; used for parsing and debugging. */
+  period: string;
+  /** Accepted collections total in this bucket (INR). Include even when principal/interest split is sent. */
+  total_collection: number;
+  /** X-axis label (e.g. `23 Apr`, `W15`, `Apr 26`). */
+  label: string;
+  /** Principal portion of `total_collection` when the API exposes a split (enables second chart line). */
+  principal_collection?: number;
+  /** Interest portion of `total_collection` when the API exposes a split. */
+  interest_collection?: number;
+}
+
 export interface LenderDashboardUpcomingPaymentRow {
   payment_id: string;
+  /** When present, opens agreement detail; otherwise resolved from `focus` or local agreements. */
+  loan_id?: string | null;
   loan_title: string;
   borrower_name: string;
   amount: number;
   due_date: string;
+  status: string;
+}
+
+export interface LenderDashboardRecentReceivedPaymentRow {
+  payment_id: string;
+  loan_id?: string | null;
+  loan_title: string;
+  borrower_name: string;
+  paid_amount: number | null;
+  /** Fallback when `paid_amount` is null (e.g. full instalment amount). */
+  amount?: number | null;
+  paid_at: string | null;
   status: string;
 }
 
@@ -257,12 +295,24 @@ export interface LenderDashboardSummary {
     | Array<{ title: string; value: number }>;
 }
 
+/**
+ * `GET .../lender-dashboard?type=daily|weekly|monthly|yearly`
+ *
+ * - **type** — Must match the requested granularity; the app maps UI tabs Day/Week/Month/Year to these values.
+ * - **trend** — Ordered list of buckets (left → right on the chart). Each row is one point; length is flexible (often 6–12).
+ *   For two lines (principal + interest), include `principal_collection` and `interest_collection` on rows (see `LenderDashboardTrendRow`).
+ *   The app also accepts aliases in `trend[]`: `principal`, `interest`, and `total`.
+ *   Fixture examples: `src/lender/fixtures/lenderDashboardTrendSamples.ts`.
+ * - **upcoming_payments** / **recent_received_payments** — Home lists: mapped to upcoming + payment history cards (include `loan_id` when possible for navigation).
+ */
 export interface LenderDashboardResponse {
   summary?: LenderDashboardSummary | null;
-  trend?: unknown[];
+  trend?: LenderDashboardTrendRow[];
   borrowers?: LenderDashboardBorrowerRow[];
   focus?: LenderDashboardFocusRow[];
   upcoming_payments?: LenderDashboardUpcomingPaymentRow[];
+  recent_received_payments?: LenderDashboardRecentReceivedPaymentRow[];
+  /** Echo requested `type` for debugging, e.g. `{ "type": "weekly" }`. */
   meta?: { type?: string };
 }
 
@@ -299,6 +349,7 @@ export interface AgreementDetailPaymentItem {
 
 export interface AgreementDetailData {
   loan_id: string;
+  is_closed?: boolean;
   parties: {
     lender_name: string;
     borrower_name: string;
@@ -319,6 +370,7 @@ export interface AgreementDetailData {
   collateral: {
     required: boolean;
     description: string | null;
+    images?: string[];
   };
   is_flagged?: boolean;
 }
@@ -1359,6 +1411,13 @@ export interface BorrowerDashboardData {
   paid_back: number;
   next_dues: { amount: number; date: string } | null;
   loans: BorrowerDashboardLoanRow[];
+  trend: Array<{
+    period: string;
+    total_repayment: number;
+    label: string;
+    principal_repayment?: number;
+    interest_repayment?: number;
+  }>;
 }
 
 function parseBorrowerDashboardPayload(raw: unknown): BorrowerDashboardData {
@@ -1403,17 +1462,46 @@ function parseBorrowerDashboardPayload(raw: unknown): BorrowerDashboardData {
       next_dues = { amount, date };
     }
   }
+  const trendRaw = Array.isArray(o.trend) ? o.trend : [];
+  const trend = trendRaw
+    .map(item => {
+      if (!item || typeof item !== 'object') return null;
+      const t = item as Record<string, unknown>;
+      const period = String(t.period ?? '').trim();
+      const label = String(t.label ?? '').trim() || period;
+      const total_repayment = Number(t.total_repayment) || 0;
+      if (!period) return null;
+      const base: BorrowerDashboardData['trend'][number] = { period, total_repayment, label };
+      const hasP =
+        'principal_repayment' in t || 'principal' in t || 'total_principal' in t || 'principal_amount' in t;
+      const hasI =
+        'interest_repayment' in t || 'interest' in t || 'total_interest' in t || 'interest_amount' in t;
+      if (hasP || hasI) {
+        base.principal_repayment =
+          Number(t.principal_repayment ?? t.principal ?? t.total_principal ?? t.principal_amount ?? 0) || 0;
+        base.interest_repayment =
+          Number(t.interest_repayment ?? t.interest ?? t.total_interest ?? t.interest_amount ?? 0) || 0;
+      }
+      return base;
+    })
+    .filter(Boolean) as BorrowerDashboardData['trend'];
   return {
     total_borrowed: Number(o.total_borrowed) || 0,
     remaining: Number(o.remaining) || 0,
     paid_back: Number(o.paid_back) || 0,
     next_dues,
     loans,
+    trend,
   };
 }
 
-export async function getBorrowerDashboard(accessToken: string): Promise<BorrowerDashboardData> {
-  const res = await fetch(`${SUPABASE_BASE_URL}/functions/v1/borrower-dashboard`, {
+export async function getBorrowerDashboard(
+  accessToken: string,
+  params?: { type?: 'daily' | 'weekly' | 'monthly' | 'yearly' },
+): Promise<BorrowerDashboardData> {
+  const q = new URLSearchParams();
+  q.set('type', params?.type ?? 'daily');
+  const res = await fetch(`${SUPABASE_BASE_URL}/functions/v1/borrower-dashboard?${q.toString()}`, {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -1429,9 +1517,10 @@ export async function getBorrowerDashboard(accessToken: string): Promise<Borrowe
 
 export async function getBorrowerDashboardWithRefresh(
   session: SessionTokens,
+  params?: { type?: 'daily' | 'weekly' | 'monthly' | 'yearly' },
 ): Promise<{ data: BorrowerDashboardData; session: SessionTokens }> {
   try {
-    const data = await getBorrowerDashboard(session.accessToken);
+    const data = await getBorrowerDashboard(session.accessToken, params);
     return { data, session };
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 401 || !session.refreshToken) {
@@ -1442,7 +1531,7 @@ export async function getBorrowerDashboardWithRefresh(
       accessToken: refreshed.access_token,
       refreshToken: refreshed.refresh_token || session.refreshToken,
     };
-    const data = await getBorrowerDashboard(nextSession.accessToken);
+    const data = await getBorrowerDashboard(nextSession.accessToken, params);
     return { data, session: nextSession };
   }
 }
@@ -1708,6 +1797,7 @@ export async function getLenderDashboard(
     borrowers: Array.isArray(json?.borrowers) ? json.borrowers : [],
     focus: Array.isArray(json?.focus) ? json.focus : [],
     upcoming_payments: Array.isArray(json?.upcoming_payments) ? json.upcoming_payments : [],
+    recent_received_payments: Array.isArray(json?.recent_received_payments) ? json.recent_received_payments : [],
     meta: json?.meta ?? {},
   };
 }
@@ -1834,17 +1924,68 @@ export async function toggleLoanFlagWithRefresh(
   }
 }
 
+export interface SettleLoanPayload {
+  loan_id: string;
+}
+
+/**
+ * Marks loan as settled/closed in backend.
+ * Backend should settle pending installments as part of closure.
+ */
+export async function settleLoan(accessToken: string, payload: SettleLoanPayload): Promise<void> {
+  const res = await fetch(`${SUPABASE_BASE_URL}/functions/v1/close-loan`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: SUPABASE_ANON_KEY,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ loan_id: payload.loan_id.trim() }),
+  });
+  const json = (await parseJsonOrThrow(res)) as { success?: boolean; message?: string };
+  if (json?.success !== true) {
+    throw new Error(typeof json?.message === 'string' ? json.message : 'Unable to settle loan');
+  }
+}
+
+export async function settleLoanWithRefresh(
+  session: SessionTokens,
+  payload: SettleLoanPayload,
+): Promise<{ session: SessionTokens }> {
+  try {
+    await settleLoan(session.accessToken, payload);
+    return { session };
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 401 || !session.refreshToken) {
+      throw error;
+    }
+    const refreshed = await refreshSession(session.refreshToken);
+    const nextSession: SessionTokens = {
+      accessToken: refreshed.access_token,
+      refreshToken: refreshed.refresh_token || session.refreshToken,
+    };
+    await settleLoan(nextSession.accessToken, payload);
+    return { session: nextSession };
+  }
+}
+
 export interface PaymentHistoryLoanSnippet {
   id: string;
   title: string;
   lender_id: string;
   borrower_id: string;
+  /** Present when API embeds borrower display name on the loan snippet. */
+  borrower_name?: string | null;
+  /** Alias some APIs use instead of `title`. */
+  loan_title?: string | null;
 }
 
 export interface PaymentHistoryApiRow {
   id: string;
   loan_id: string;
   borrower_id: string;
+  /** Top-level borrower name when API returns it on the payment row. */
+  borrower_name?: string | null;
   amount: number;
   due_date: string;
   paid_at: string | null;

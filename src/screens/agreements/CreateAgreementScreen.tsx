@@ -93,6 +93,8 @@ type FieldDef = {
   readonly?: boolean;
   display_only?: boolean;
   default?: string | number | boolean;
+  /** `date_range` end picker: show days-from-start input and map end date = start + N calendar days. */
+  calculateDays?: boolean;
   options?: { label: string; value: string }[];
   /** When set in form JSON, selecting a borrower copies that attribute into this field. */
   populate_from_borrower?: BorrowerPopulateSlot;
@@ -126,7 +128,7 @@ type BorrowerOption = {
 
 type DatePickerContext =
   | { mode: 'single'; fieldKey: string }
-  | { mode: 'range'; fieldKey: string; part: 'start' | 'end' };
+  | { mode: 'range'; fieldKey: string; part: 'start' | 'end'; calculateDays?: boolean };
 
 /** Internal form value when `require_borrower_consent` is on; map to API via submit.field_key_map. */
 const BORROWER_CONSENT_ATTACHMENT_KEY = 'borrower_consent_attachment_url';
@@ -404,6 +406,8 @@ function coerceFormSections(config: unknown): SectionDef[] {
             readonly?: unknown;
             display_only?: unknown;
             default?: unknown;
+            calculateDays?: unknown;
+            calculate_days?: unknown;
             options?: unknown;
             populate_from_borrower?: unknown;
             validation?: unknown;
@@ -420,6 +424,12 @@ function coerceFormSections(config: unknown): SectionDef[] {
           const flatField = f as Record<string, unknown>;
           const validation = mergeFieldValidation(parseFieldValidation(f.validation), flatField);
           const imageUploadFlags = type === 'image_upload' ? coerceImageUploadFlags(key, flatField) : null;
+          const calculateDaysRaw = f.calculateDays ?? f.calculate_days;
+          const calculateDays =
+            type === 'date_range' &&
+            (calculateDaysRaw === true ||
+              String(calculateDaysRaw).toLowerCase() === 'true' ||
+              calculateDaysRaw === 1);
           const options = Array.isArray(f.options)
             ? (f.options as Array<{ label?: unknown; value?: unknown }>)
                 .map(opt => ({
@@ -437,6 +447,7 @@ function coerceFormSections(config: unknown): SectionDef[] {
             readonly: Boolean(f.readonly),
             display_only: Boolean(f.display_only),
             default: f.default as string | number | boolean | undefined,
+            ...(calculateDays ? { calculateDays: true } : {}),
             options,
             ...(populate_from_borrower ? { populate_from_borrower } : {}),
             ...(validation ? { validation } : {}),
@@ -538,6 +549,26 @@ function parseYmd(input: string | null | undefined): Date | null {
 function safeDate(year: number, month: number, day: number): Date {
   const maxDay = new Date(year, month + 1, 0).getDate();
   return new Date(year, month, Math.min(day, maxDay));
+}
+
+/** Whole calendar days between start and end (exclusive of same day = 0). */
+function calendarDaysFromStartToEnd(startYmd: string, endYmd: string): number | null {
+  const s = parseYmd(startYmd);
+  const e = parseYmd(endYmd);
+  if (!s || !e) return null;
+  const startUtc = Date.UTC(s.getFullYear(), s.getMonth(), s.getDate());
+  const endUtc = Date.UTC(e.getFullYear(), e.getMonth(), e.getDate());
+  return Math.round((endUtc - startUtc) / 86400000);
+}
+
+/** End date = start date + `days` calendar days (e.g. 2026-01-01 + 20 → 2026-01-21). */
+function endDateAfterCalendarDays(startYmd: string, days: number): Date | null {
+  if (!Number.isFinite(days) || days < 0) return null;
+  const s = parseYmd(startYmd);
+  if (!s) return null;
+  const d = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+  d.setDate(d.getDate() + Math.floor(days));
+  return d;
 }
 
 function computeLoanDurationDays(startYmd: string, endYmd: string, timelineMonths: number): number {
@@ -973,6 +1004,54 @@ export function CreateAgreementScreen() {
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [datePickerTarget, setDatePickerTarget] = useState<DatePickerContext | null>(null);
   const [datePickerValue, setDatePickerValue] = useState<Date>(new Date());
+  /** Days-from-start for `date_range` end when `calculateDays` is true (picker modal). */
+  const [rangeDaysFromStart, setRangeDaysFromStart] = useState('');
+  const rangeDaysInputFocusedRef = useRef(false);
+  const rangeDaysDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const valuesRef = useRef<Record<string, string | number | boolean>>({});
+  const datePickerTargetRef = useRef<DatePickerContext | null>(null);
+  const rangeDaysFromStartRef = useRef('');
+
+  const applyRangeEndFromDaysInput = useCallback((rawDays: string, startYmd: string) => {
+    const trimmed = rawDays.trim();
+    if (!trimmed) return;
+    const n = Number.parseInt(trimmed, 10);
+    if (!Number.isFinite(n) || n < 0) return;
+    const next = endDateAfterCalendarDays(startYmd, n);
+    if (next) setDatePickerValue(next);
+  }, []);
+
+  const scheduleAutoApplyRangeDays = useCallback(
+    (digits: string) => {
+      if (rangeDaysDebounceRef.current) {
+        clearTimeout(rangeDaysDebounceRef.current);
+        rangeDaysDebounceRef.current = null;
+      }
+      const trimmed = digits.trim();
+      if (!trimmed) return;
+      rangeDaysDebounceRef.current = setTimeout(() => {
+        rangeDaysDebounceRef.current = null;
+        const target = datePickerTargetRef.current;
+        if (
+          !target ||
+          target.mode !== 'range' ||
+          target.part !== 'end' ||
+          !target.calculateDays
+        ) {
+          return;
+        }
+        const startYmd = String(valuesRef.current[`${target.fieldKey}_start`] ?? '').trim();
+        if (!startYmd) return;
+        applyRangeEndFromDaysInput(digits, startYmd);
+      }, 450);
+    },
+    [applyRangeEndFromDaysInput],
+  );
+
+  const onDateWheelChange = useCallback((updater: (prev: Date) => Date) => {
+    rangeDaysInputFocusedRef.current = false;
+    setDatePickerValue(updater);
+  }, []);
   const [collateralUploading, setCollateralUploading] = useState(false);
   const collateralUploadCountRef = useRef(0);
   const beginCollateralUpload = () => {
@@ -1029,6 +1108,32 @@ export function CreateAgreementScreen() {
     [BORROWER_CONSENT_ATTACHMENT_KEY]: '',
   }));
 
+  valuesRef.current = values;
+  datePickerTargetRef.current = datePickerTarget;
+  rangeDaysFromStartRef.current = rangeDaysFromStart;
+
+  const calculateEndDateFromDays = () => {
+    const target = datePickerTargetRef.current;
+    if (!target || target.mode !== 'range' || target.part !== 'end' || !target.calculateDays) {
+      return;
+    }
+    const startYmd = String(valuesRef.current[`${target.fieldKey}_start`] ?? '').trim();
+    if (!startYmd) {
+      showErrorToast('Select a start date first');
+      return;
+    }
+    const days = rangeDaysFromStartRef.current.trim();
+    if (!days) {
+      showErrorToast('Enter the number of days');
+      return;
+    }
+    if (rangeDaysDebounceRef.current) {
+      clearTimeout(rangeDaysDebounceRef.current);
+      rangeDaysDebounceRef.current = null;
+    }
+    applyRangeEndFromDaysInput(days, startYmd);
+  };
+
   useEffect(() => {
     const m = loanTypeKeyFromCreateRoute(route.params);
     setValues(s => (s.agreement_model === m ? s : { ...s, agreement_model: m }));
@@ -1040,6 +1145,14 @@ export function CreateAgreementScreen() {
     }, 350);
     return () => clearTimeout(t);
   }, [borrowerQuery]);
+
+  useEffect(() => {
+    if (datePickerOpen) return;
+    if (rangeDaysDebounceRef.current) {
+      clearTimeout(rangeDaysDebounceRef.current);
+      rangeDaysDebounceRef.current = null;
+    }
+  }, [datePickerOpen]);
 
   useEffect(() => {
     let mounted = true;
@@ -1350,9 +1463,10 @@ export function CreateAgreementScreen() {
 
   const validate = () => {
     const needsBorrower = formSections.some(sec => sec.fields.some(f => f.type === 'borrower_select'));
-    const hasConsentToggle = formSections.some(sec =>
-      sec.fields.some(f => f.key === 'require_borrower_consent' && f.type === 'checkbox'),
-    );
+    const consentToggleField =
+      formSections
+        .flatMap(sec => sec.fields)
+        .find(f => f.key === 'require_borrower_consent' && f.type === 'checkbox') ?? null;
 
     for (const section of formSections) {
       for (const field of section.fields) {
@@ -1395,7 +1509,8 @@ export function CreateAgreementScreen() {
     }
 
     if (needsBorrower && !selectedBorrower) return 'Please select a borrower';
-    if (hasConsentToggle && Boolean(values.require_borrower_consent)) {
+    // Consent attachment is only mandatory when form config explicitly marks consent toggle as required.
+    if (consentToggleField?.required && Boolean(values.require_borrower_consent)) {
       const u = String(values[BORROWER_CONSENT_ATTACHMENT_KEY] ?? '').trim();
       if (!u) return 'Upload a consent document or image when digital consent is required';
     }
@@ -1454,16 +1569,64 @@ export function CreateAgreementScreen() {
     }
   };
 
-  const openDatePicker = (target: DatePickerContext, currentValue: string) => {
+  const openDatePicker = (target: DatePickerContext, currentValue: string, rangeStartYmd?: string) => {
     const parsed = parseYmd(currentValue);
     setDatePickerTarget(target);
     setDatePickerValue(parsed ?? new Date());
+    rangeDaysInputFocusedRef.current = false;
+    if (
+      target.mode === 'range' &&
+      target.part === 'end' &&
+      target.calculateDays &&
+      String(rangeStartYmd ?? '').trim()
+    ) {
+      const start = String(rangeStartYmd).trim();
+      const endYmd = parsed ? formatYmd(parsed) : '';
+      if (parsed && endYmd) {
+        const diff = calendarDaysFromStartToEnd(start, endYmd);
+        setRangeDaysFromStart(diff != null && diff >= 0 ? String(diff) : '');
+      } else {
+        setRangeDaysFromStart('');
+      }
+    } else {
+      setRangeDaysFromStart('');
+    }
     setDatePickerOpen(true);
   };
 
+  useEffect(() => {
+    if (!datePickerOpen || !datePickerTarget) return;
+    if (datePickerTarget.mode !== 'range' || datePickerTarget.part !== 'end' || !datePickerTarget.calculateDays) {
+      return;
+    }
+    if (rangeDaysInputFocusedRef.current) return;
+    const startYmd = String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim();
+    if (!startYmd) return;
+    const diff = calendarDaysFromStartToEnd(startYmd, formatYmd(datePickerValue));
+    if (diff != null && diff >= 0) {
+      setRangeDaysFromStart(String(diff));
+    }
+  }, [datePickerOpen, datePickerTarget, datePickerValue, values]);
+
   const applyPickedDate = () => {
     if (!datePickerTarget) return;
-    const next = formatYmd(datePickerValue);
+    let picked: Date = datePickerValue;
+    if (
+      datePickerTarget.mode === 'range' &&
+      datePickerTarget.part === 'end' &&
+      datePickerTarget.calculateDays
+    ) {
+      const startYmd = String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim();
+      const trimmed = rangeDaysFromStart.trim();
+      if (startYmd && trimmed) {
+        const n = Number.parseInt(trimmed, 10);
+        if (Number.isFinite(n) && n >= 0) {
+          const fromDays = endDateAfterCalendarDays(startYmd, n);
+          if (fromDays) picked = fromDays;
+        }
+      }
+    }
+    const next = formatYmd(picked);
     if (datePickerTarget.mode === 'single') {
       setValues(s => ({ ...s, [datePickerTarget.fieldKey]: next }));
     } else {
@@ -1819,7 +1982,9 @@ export function CreateAgreementScreen() {
           <View style={styles.rowTwo}>
             <Pressable
               style={[styles.dropdownField, styles.halfInput]}
-              onPress={() => openDatePicker({ mode: 'range', fieldKey: field.key, part: 'start' }, String(values[`${field.key}_start`] || ''))}
+              onPress={() =>
+                openDatePicker({ mode: 'range', fieldKey: field.key, part: 'start' }, String(values[`${field.key}_start`] || ''))
+              }
             >
               <Text style={[styles.fieldValue, !values[`${field.key}_start`] && styles.fieldHint]} numberOfLines={1}>
                 {String(values[`${field.key}_start`] || 'Start date')}
@@ -1828,7 +1993,18 @@ export function CreateAgreementScreen() {
             </Pressable>
             <Pressable
               style={[styles.dropdownField, styles.halfInput]}
-              onPress={() => openDatePicker({ mode: 'range', fieldKey: field.key, part: 'end' }, String(values[`${field.key}_end`] || ''))}
+              onPress={() =>
+                openDatePicker(
+                  {
+                    mode: 'range',
+                    fieldKey: field.key,
+                    part: 'end',
+                    calculateDays: field.calculateDays === true,
+                  },
+                  String(values[`${field.key}_end`] || ''),
+                  String(values[`${field.key}_start`] || ''),
+                )
+              }
             >
               <Text style={[styles.fieldValue, !values[`${field.key}_end`] && styles.fieldHint]} numberOfLines={1}>
                 {String(values[`${field.key}_end`] || 'End date')}
@@ -2059,6 +2235,53 @@ export function CreateAgreementScreen() {
           <Pressable style={styles.modalBackdrop} onPress={() => setDatePickerOpen(false)} />
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Pick date</Text>
+            {datePickerTarget?.mode === 'range' &&
+            datePickerTarget.part === 'end' &&
+            datePickerTarget.calculateDays ? (
+              <View style={styles.dateRangeDaysBlock}>
+                <Text style={styles.dateRangeDaysLabel}>Days from start date</Text>
+                <Text style={styles.dateRangeDaysHint}>
+                  Enter calendar days after the start date (e.g. 20 → start + 20 days). The end date updates
+                  automatically after you pause typing, or tap Calculate. You can still fine-tune with the controls
+                  below.
+                </Text>
+                <View style={styles.dateRangeDaysInputRow}>
+                  <TextInput
+                    value={rangeDaysFromStart}
+                    onChangeText={t => {
+                      const next = t.replace(/[^\d]/g, '');
+                      setRangeDaysFromStart(next);
+                      scheduleAutoApplyRangeDays(next);
+                    }}
+                    onFocus={() => {
+                      rangeDaysInputFocusedRef.current = true;
+                    }}
+                    onBlur={() => {
+                      rangeDaysInputFocusedRef.current = false;
+                      const startYmd = String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim();
+                      if (startYmd) applyRangeEndFromDaysInput(rangeDaysFromStartRef.current, startYmd);
+                    }}
+                    placeholder="e.g. 20"
+                    placeholderTextColor={colors.mutedText}
+                    keyboardType="number-pad"
+                    style={styles.dateRangeDaysInput}
+                  />
+                  <Pressable
+                    style={({ pressed }) => [styles.dateRangeDaysCalcBtn, pressed && { opacity: 0.9 }]}
+                    onPress={calculateEndDateFromDays}
+                  >
+                    <Text style={styles.dateRangeDaysCalcBtnText}>Calculate</Text>
+                  </Pressable>
+                </View>
+                {String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim() ? (
+                  <Text style={styles.dateRangeDaysStart}>
+                    Start: {String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim()}
+                  </Text>
+                ) : (
+                  <Text style={styles.dateRangeDaysWarn}>Select a start date first to use day count.</Text>
+                )}
+              </View>
+            ) : null}
             <View style={styles.datePickerGrid}>
               <View style={styles.datePickerCol}>
                 <Text style={styles.datePickerLabel}>Day</Text>
@@ -2066,7 +2289,7 @@ export function CreateAgreementScreen() {
                   <Pressable
                     style={styles.datePickerBtn}
                     onPress={() =>
-                      setDatePickerValue(prev =>
+                      onDateWheelChange(prev =>
                         safeDate(prev.getFullYear(), prev.getMonth(), prev.getDate() - 1),
                       )
                     }
@@ -2077,7 +2300,7 @@ export function CreateAgreementScreen() {
                   <Pressable
                     style={styles.datePickerBtn}
                     onPress={() =>
-                      setDatePickerValue(prev =>
+                      onDateWheelChange(prev =>
                         safeDate(prev.getFullYear(), prev.getMonth(), prev.getDate() + 1),
                       )
                     }
@@ -2092,7 +2315,7 @@ export function CreateAgreementScreen() {
                   <Pressable
                     style={styles.datePickerBtn}
                     onPress={() =>
-                      setDatePickerValue(prev =>
+                      onDateWheelChange(prev =>
                         safeDate(prev.getFullYear(), Math.max(0, prev.getMonth() - 1), prev.getDate()),
                       )
                     }
@@ -2103,7 +2326,7 @@ export function CreateAgreementScreen() {
                   <Pressable
                     style={styles.datePickerBtn}
                     onPress={() =>
-                      setDatePickerValue(prev =>
+                      onDateWheelChange(prev =>
                         safeDate(prev.getFullYear(), Math.min(11, prev.getMonth() + 1), prev.getDate()),
                       )
                     }
@@ -2118,7 +2341,7 @@ export function CreateAgreementScreen() {
                   <Pressable
                     style={styles.datePickerBtn}
                     onPress={() =>
-                      setDatePickerValue(prev =>
+                      onDateWheelChange(prev =>
                         safeDate(Math.max(2000, prev.getFullYear() - 1), prev.getMonth(), prev.getDate()),
                       )
                     }
@@ -2129,7 +2352,7 @@ export function CreateAgreementScreen() {
                   <Pressable
                     style={styles.datePickerBtn}
                     onPress={() =>
-                      setDatePickerValue(prev =>
+                      onDateWheelChange(prev =>
                         safeDate(Math.min(2100, prev.getFullYear() + 1), prev.getMonth(), prev.getDate()),
                       )
                     }
@@ -2279,6 +2502,38 @@ function makeCreateAgreementStyles(colors: AppColors) {
     padding: 14,
   },
   modalTitle: { fontSize: 17, fontWeight: '800', color: colors.text, marginBottom: 10 },
+  dateRangeDaysBlock: { marginBottom: 14, gap: 6 },
+  dateRangeDaysLabel: { fontSize: 12, fontWeight: '800', color: colors.text },
+  dateRangeDaysHint: { fontSize: 11, color: colors.mutedText, lineHeight: 16 },
+  dateRangeDaysInputRow: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  dateRangeDaysInput: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+    backgroundColor: '#F8FAFF',
+  },
+  dateRangeDaysCalcBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    justifyContent: 'center',
+  },
+  dateRangeDaysCalcBtnText: { fontSize: 13, fontWeight: '800', color: colors.white },
+  dateRangeDaysStart: { fontSize: 11, color: colors.mutedText, fontWeight: '600' },
+  dateRangeDaysWarn: { fontSize: 11, color: colors.warningText, fontWeight: '600' },
   datePickerGrid: { flexDirection: 'row', gap: 10, marginBottom: 12 },
   datePickerCol: { flex: 1, gap: 6 },
   datePickerLabel: { fontSize: 11, fontWeight: '700', color: colors.mutedText, textAlign: 'center' },

@@ -7,6 +7,7 @@ import { AgreementsListScreen } from '../../../screens/agreements/AgreementsList
 import { AgreementDetailScreen } from '../../../screens/agreements/AgreementDetailScreen';
 import { CreateAgreementScreen } from '../../../screens/agreements/CreateAgreementScreen';
 import { SelectAgreementTypeScreen } from '../../../screens/agreements/SelectAgreementTypeScreen';
+import { LoanClosingScreen } from '../../../screens/agreements/LoanClosingScreen';
 
 const Stack = createNativeStackNavigator<LenderAgreementsStackParamList>();
 
@@ -17,6 +18,7 @@ export function LenderAgreementsStack() {
     <Stack.Navigator screenOptions={screenOptions}>
       <Stack.Screen name="AgreementsList" component={AgreementsListScreen} options={{ headerTitle: 'Agreements' }} />
       <Stack.Screen name="AgreementDetail" component={AgreementDetailScreen} options={{ headerTitle: 'Agreement' }} />
+      <Stack.Screen name="LoanClosing" component={LoanClosingScreen} options={{ headerTitle: 'Close loan' }} />
       <Stack.Screen
         name="SelectAgreementType"
         component={SelectAgreementTypeScreen}

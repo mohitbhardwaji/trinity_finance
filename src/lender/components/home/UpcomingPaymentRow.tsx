@@ -4,7 +4,12 @@ import type { AppColors } from '../../../theme/colors';
 import { useTheme } from '../../../theme';
 import { formatInr, initials } from '../../../utils/currency';
 import type { UpcomingPayRow } from '../../utils/lenderHomeLists';
-import { formatDueLabel, parseLocalDay, startOfDay } from '../../utils/lenderHomeLists';
+import {
+  formatDueLabel,
+  formatPaymentRowDisplay,
+  parseLocalDay,
+  startOfDay,
+} from '../../utils/lenderHomeLists';
 
 const AVATAR_RING = ['#7C3AED', '#0D9488', '#3D5AFE', '#0EA5E9', '#059669', '#C026D3'] as const;
 
@@ -23,15 +28,9 @@ export function UpcomingPaymentRow({
   const styles = useMemo(() => makeUpcomingPaymentRowStyles(colors), [colors]);
   const due = parseLocalDay(row.dueDate);
   const isOverdue = due < startOfDay(new Date());
-  const hasBorrower = Boolean(row.borrowerName?.trim());
-  const headline = hasBorrower ? row.borrowerName : row.agreementTitle;
+  const { primaryTitle, avatarLabel } = formatPaymentRowDisplay(row);
   const duePart = `${formatDueLabel(row.dueDate)}${isOverdue ? ' · Overdue' : ''}`;
-  const secondary = hasBorrower
-    ? duePart
-    : row.statusLabel
-      ? `${duePart} · ${row.statusLabel}`
-      : duePart;
-  const tertiary = hasBorrower ? row.agreementTitle : null;
+  const secondary = row.statusLabel ? `${duePart} · ${row.statusLabel}` : duePart;
   return (
     <Pressable
       onPress={onPress}
@@ -41,23 +40,18 @@ export function UpcomingPaymentRow({
         pressed && styles.rowPressed,
       ]}
       accessibilityRole="button"
-      accessibilityLabel={`${headline}, ${secondary}`}
+      accessibilityLabel={`${primaryTitle}, ${secondary}`}
     >
       <View style={[styles.avatar, { borderColor: AVATAR_RING[index % AVATAR_RING.length] }]}>
-        <Text style={styles.avatarText}>{initials(headline)}</Text>
+        <Text style={styles.avatarText}>{initials(avatarLabel)}</Text>
       </View>
       <View style={styles.mid}>
-        <Text style={styles.primary} numberOfLines={1}>
-          {headline}
+        <Text style={styles.primary} numberOfLines={2}>
+          {primaryTitle}
         </Text>
         <Text style={styles.secondary} numberOfLines={2}>
           {secondary}
         </Text>
-        {tertiary ? (
-          <Text style={styles.tertiary} numberOfLines={1}>
-            {tertiary}
-          </Text>
-        ) : null}
       </View>
       <Text style={[styles.amount, isOverdue && styles.amountOverdue]}>{formatInr(row.amount)}</Text>
     </Pressable>
@@ -94,7 +88,6 @@ function makeUpcomingPaymentRowStyles(colors: AppColors) {
   mid: { flex: 1, minWidth: 0 },
   primary: { fontSize: 15, fontWeight: '700', color: colors.text },
   secondary: { marginTop: 3, fontSize: 12, color: colors.mutedText, fontWeight: '500' },
-  tertiary: { marginTop: 2, fontSize: 12, color: colors.mutedText, fontWeight: '500' },
   amount: {
     fontSize: 15,
     fontWeight: '800',

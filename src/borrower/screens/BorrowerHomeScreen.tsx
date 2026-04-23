@@ -42,6 +42,13 @@ const PERIOD_TABS: { key: ChartPeriod; label: string }[] = [
   { key: 'year', label: 'Year' },
 ];
 
+function mapChartPeriodToBorrowerType(period: ChartPeriod): 'daily' | 'weekly' | 'monthly' | 'yearly' {
+  if (period === 'day') return 'daily';
+  if (period === 'week') return 'weekly';
+  if (period === 'month') return 'monthly';
+  return 'yearly';
+}
+
 const SCREEN_W = Dimensions.get('window').width;
 /** Match lender home “Recent focus” carousel geometry. */
 const BORROWER_LOAN_CARD_W = Math.min(420, Math.round((SCREEN_W - 40) * 0.88));
@@ -310,7 +317,7 @@ export function BorrowerHomeScreen() {
         const result = await getBorrowerDashboardWithRefresh({
           accessToken: auth.accessToken,
           refreshToken: auth.refreshToken,
-        });
+        }, { type: mapChartPeriodToBorrowerType(chartPeriod) });
         if (!mounted) return;
         dispatch(
           setAuthTokens({
@@ -331,7 +338,7 @@ export function BorrowerHomeScreen() {
     return () => {
       mounted = false;
     };
-  }, [auth.accessToken, auth.refreshToken, dispatch, showErrorToast]);
+  }, [auth.accessToken, auth.refreshToken, chartPeriod, dispatch, showErrorToast]);
 
   const reloadDashboard = useCallback(async () => {
     const accessToken = auth.accessToken;
@@ -341,7 +348,7 @@ export function BorrowerHomeScreen() {
       const result = await getBorrowerDashboardWithRefresh({
         accessToken,
         refreshToken,
-      });
+      }, { type: mapChartPeriodToBorrowerType(chartPeriod) });
       dispatch(
         setAuthTokens({
           accessToken: result.session.accessToken,
@@ -352,7 +359,7 @@ export function BorrowerHomeScreen() {
     } catch (e) {
       showErrorToast(e instanceof Error ? e.message : 'Could not refresh dashboard');
     }
-  }, [auth.accessToken, auth.refreshToken, dispatch, showErrorToast]);
+  }, [auth.accessToken, auth.refreshToken, chartPeriod, dispatch, showErrorToast]);
 
   const { refreshing, onRefresh } = usePullToRefresh(reloadDashboard);
 
@@ -407,29 +414,86 @@ export function BorrowerHomeScreen() {
     return { totalPrincipal, paid, remaining, nextDueAmount, nextDueDate, progress };
   }, [dashboard, reduxStats]);
 
-  const chartUsesApiPlaceholder = Boolean(dashboard);
-
-  const { chartXLabels, chartValues, chartPeakIndex, chartHeadlineTotal } = useMemo(() => {
-    const sourceAgreements = chartUsesApiPlaceholder ? [] : borrowerAgreements;
+  const {
+    chartXLabels,
+    chartValues,
+    chartInterestValues,
+    chartPeakIndex,
+    chartHeadlineTotal,
+    chartHeadlinePrincipal,
+    chartHeadlineInterest,
+    chartRepaymentHasSplit,
+  } = useMemo(() => {
     const scaleTotal = dashboard?.total_borrowed ?? reduxStats.totalPrincipal;
-    const { labels, buckets, peakIndex, totalInView } = buildCollectionsTrend(sourceAgreements, chartPeriod);
-    if (chartUsesApiPlaceholder || totalInView < 1) {
+    const trendRows = dashboard?.trend ?? [];
+    if (trendRows.length > 0) {
+      const hasSplit = trendRows.some(
+        t => t.principal_repayment != null && t.interest_repayment != null,
+      );
+      const labels = trendRows.map(t => t.label);
+      if (hasSplit) {
+        const principalBuckets = trendRows.map(t => Number(t.principal_repayment) || 0);
+        const interestBuckets = trendRows.map(t => Number(t.interest_repayment) || 0);
+        const combined = principalBuckets.map((p, i) => p + (interestBuckets[i] ?? 0));
+        const totalInView = combined.reduce((s, v) => s + v, 0);
+        const principalSum = principalBuckets.reduce((s, v) => s + v, 0);
+        const interestSum = interestBuckets.reduce((s, v) => s + v, 0);
+        const peakIndex = combined.length
+          ? combined.reduce((best, cur, idx, arr) => (cur > arr[best] ? idx : best), 0)
+          : 0;
+        return {
+          chartXLabels: labels,
+          chartValues: principalBuckets,
+          chartInterestValues: interestBuckets,
+          chartPeakIndex: peakIndex,
+          chartHeadlineTotal: totalInView,
+          chartHeadlinePrincipal: principalSum,
+          chartHeadlineInterest: interestSum,
+          chartRepaymentHasSplit: true,
+        };
+      }
+      const buckets = trendRows.map(t => Number(t.total_repayment) || 0);
+      const totalInView = buckets.reduce((s, v) => s + v, 0);
+      const peakIndex = buckets.length
+        ? buckets.reduce((best, cur, idx, arr) => (cur > arr[best] ? idx : best), 0)
+        : 0;
+      return {
+        chartXLabels: labels,
+        chartValues: buckets,
+        chartInterestValues: undefined as number[] | undefined,
+        chartPeakIndex: peakIndex,
+        chartHeadlineTotal: totalInView,
+        chartHeadlinePrincipal: 0,
+        chartHeadlineInterest: 0,
+        chartRepaymentHasSplit: false,
+      };
+    }
+    const { labels, buckets, peakIndex, totalInView } = buildCollectionsTrend(borrowerAgreements, chartPeriod);
+    if (totalInView < 1) {
       const floor = Math.max(12000, Math.round(scaleTotal * 0.05));
       const series = BASE_CURVE.map(v => Math.round((v / 200) * floor));
       return {
         chartXLabels: labels,
         chartValues: series,
+        chartInterestValues: undefined as number[] | undefined,
         chartPeakIndex: 3,
         chartHeadlineTotal: 0,
+        chartHeadlinePrincipal: 0,
+        chartHeadlineInterest: 0,
+        chartRepaymentHasSplit: false,
       };
     }
     return {
       chartXLabels: labels,
       chartValues: buckets,
+      chartInterestValues: undefined as number[] | undefined,
       chartPeakIndex: peakIndex,
       chartHeadlineTotal: totalInView,
+      chartHeadlinePrincipal: 0,
+      chartHeadlineInterest: 0,
+      chartRepaymentHasSplit: false,
     };
-  }, [borrowerAgreements, chartPeriod, chartUsesApiPlaceholder, dashboard?.total_borrowed, reduxStats.totalPrincipal]);
+  }, [borrowerAgreements, chartPeriod, dashboard?.total_borrowed, dashboard?.trend, reduxStats.totalPrincipal]);
 
   const sortedLoans = useMemo(() => {
     const rank = (s: Agreement['status']) =>
@@ -548,10 +612,23 @@ export function BorrowerHomeScreen() {
         </View>
         <View style={styles.chartCard}>
           <Text style={styles.chartTitle}>Repayment trend</Text>
-          {chartUsesApiPlaceholder ? (
-            <Text style={styles.chartHeadlineMuted}>
-              Paid back (all time): {formatInr(stats.paid)}
-            </Text>
+          {chartRepaymentHasSplit ? (
+            chartHeadlineTotal > 0 ? (
+              <View style={styles.chartHeadlineSplit}>
+                <View style={styles.chartHeadlineSplitCol}>
+                  <Text style={styles.chartHeadlineSplitLabel}>Principal</Text>
+                  <Text style={styles.chartHeadline}>{formatInr(chartHeadlinePrincipal)}</Text>
+                </View>
+                <View style={styles.chartHeadlineSplitCol}>
+                  <Text style={styles.chartHeadlineSplitLabel}>Interest</Text>
+                  <Text style={[styles.chartHeadline, styles.chartHeadlineSplitValueInterest]}>
+                    {formatInr(chartHeadlineInterest)}
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <Text style={styles.chartHeadlineMuted}>No accepted repayments in this view yet</Text>
+            )
           ) : chartHeadlineTotal > 0 ? (
             <Text style={styles.chartHeadline}>{formatInr(chartHeadlineTotal)}</Text>
           ) : (
@@ -573,6 +650,7 @@ export function BorrowerHomeScreen() {
           <View style={styles.chartPlotBleed}>
             <EarningsVsPaymentsChart
               values={chartValues}
+              secondaryValues={chartInterestValues}
               peakIndex={chartPeakIndex}
               xLabels={chartXLabels}
             />
@@ -696,6 +774,24 @@ function makeBorrowerHomeStyles(colors: AppColors) {
     fontWeight: '800',
     color: colors.text,
     letterSpacing: -0.6,
+  },
+  chartHeadlineSplit: {
+    marginTop: 10,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 20,
+  },
+  chartHeadlineSplitCol: { minWidth: '42%' as const, flex: 1 },
+  chartHeadlineSplitLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.mutedText,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 4,
+  },
+  chartHeadlineSplitValueInterest: {
+    color: colors.pistaDeep,
   },
   chartHeadlineMuted: {
     marginTop: 10,

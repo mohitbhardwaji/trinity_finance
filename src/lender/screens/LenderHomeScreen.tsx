@@ -20,56 +20,58 @@ import { ReceivedPaymentRow } from '../components/home/ReceivedPaymentRow';
 import type { LenderHomeStackParamList } from '../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { applyPenaltySweep, setAuthTokens } from '../../store/agreementsSlice';
-import { formatCompactInr, formatInr, formatInrLakhCrore, initials } from '../../utils/currency';
+import { formatCompactInr, formatInr, formatInrLakhCrore, formatInrLakhCrs, initials } from '../../utils/currency';
 import { EarningsVsPaymentsChart } from '../../components/dashboard/EarningsVsPaymentsChart';
 import type { AgreementModel } from '../../types';
 import {
-  buildCollectionsTrend,
   type ChartPeriod,
 } from '../utils/collectionsTrendBuckets';
 import {
-  buildReceivedPaymentRows,
+  enrichPaymentRowsBorrowerFromAgreements,
   lenderAgreementsForCurrentUser,
-  mapPaymentHistoryApiRow,
-  mapUpcomingPaymentApiRow,
-  type UpcomingPayRow,
+  mapDashboardRecentReceivedToPayRows,
+  mapDashboardUpcomingPaymentsToPayRows,
 } from '../utils/lenderHomeLists';
 import {
   getLenderDashboardWithRefresh,
-  getPaymentsHistoryWithRefresh,
-  getUpcomingPaymentsWithRefresh,
+  type LenderDashboardFocusRow,
+  type LenderDashboardRecentReceivedPaymentRow,
+  type LenderDashboardSummary,
+  type LenderDashboardTrendRow,
+  type LenderDashboardUpcomingPaymentRow,
 } from '../../auth/api';
 import { useErrorToast } from '../../components/ErrorToastProvider';
 import { SkeletonBlock } from '../../components/SkeletonBlock';
 import { buildAppRefreshControl } from '../../components/AppRefreshControl';
 import { RefreshableScrollView } from '../../components/RefreshableScrollView';
 import { usePullToRefresh } from '../../hooks/usePullToRefresh';
+import { sampleLenderDashboardTrendForType } from '../fixtures/lenderDashboardTrendSamples';
 
 const BASE_LENDER_CURVE = [52, 78, 108, 186, 124, 86];
+
+const MODEL_MIX_ORDER: AgreementModel[] = [
+  'Interest First + Installment Principal',
+  'Periodic Interest + Flexible Principal',
+  'Profit Sharing',
+];
+
+/**
+ * When true, the collections chart uses dummy `trend` from `sampleLenderDashboardTrendForType(period)`
+ * instead of API `dashboardTrend`. Set **false** when the backend returns real trend data.
+ * Full dummy JSON: `LENDER_DASHBOARD_DUMMY_COLLECTION_TREND_ALL_JSON` in `lenderDashboardTrendSamples.ts`.
+ */
+const USE_SAMPLE_LENDER_DASHBOARD_TREND = false;
 
 const AVATAR_RING = ['#7C3AED', '#0D9488', '#3D5AFE', '#0EA5E9', '#059669', '#C026D3'] as const;
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const RECENT_CARD_W = Math.min(420, Math.round((SCREEN_W - 40) * 0.88));
 const RECENT_CARD_GAP = 12;
-const SAMPLE_RECEIVED_PAYMENTS = [
-  {
-    agreementId: 'sample-agreement-1',
-    agreementTitle: 'Demo Loan A',
-    borrowerName: 'Rohan',
-    paymentId: 'sample-payment-1',
-    dueDate: '2026-04-10',
-    amount: 12500,
-  },
-  {
-    agreementId: 'sample-agreement-2',
-    agreementTitle: 'Demo Loan B',
-    borrowerName: 'Sneha',
-    paymentId: 'sample-payment-2',
-    dueDate: '2026-04-08',
-    amount: 8700,
-  },
-] as const;
+type DashboardPaymentBundle = {
+  upcoming: LenderDashboardUpcomingPaymentRow[];
+  recent: LenderDashboardRecentReceivedPaymentRow[];
+  focus: LenderDashboardFocusRow[];
+};
 
 function RecentFocusCard({
   title,
@@ -265,11 +267,72 @@ function StatHeroCard({
 }
 
 const PERIOD_TABS: { key: ChartPeriod; label: string }[] = [
-  { key: 'day', label: 'Day' },
-  { key: 'week', label: 'Week' },
   { key: 'month', label: 'Month' },
   { key: 'year', label: 'Year' },
 ];
+
+function mapChartPeriodToDashboardType(period: ChartPeriod): 'daily' | 'weekly' | 'monthly' | 'yearly' {
+  if (period === 'day') return 'daily';
+  if (period === 'week') return 'weekly';
+  if (period === 'month') return 'monthly';
+  return 'yearly';
+}
+
+function parseDashboardTrendRows(raw: unknown): LenderDashboardTrendRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map(item => {
+      if (!item || typeof item !== 'object') return null;
+      const r = item as Record<string, unknown>;
+      const period = String(r.period ?? '').trim();
+      const label = String(r.label ?? '').trim() || period;
+      const total_collection = Number(r.total_collection ?? r.total) || 0;
+      if (!period) return null;
+      const row: LenderDashboardTrendRow = { period, label, total_collection };
+      const hasP =
+        'principal_collection' in r || 'principal' in r || 'total_principal' in r || 'principal_amount' in r;
+      const hasI =
+        'interest_collection' in r || 'interest' in r || 'total_interest' in r || 'interest_amount' in r;
+      if (hasP || hasI) {
+        row.principal_collection =
+          Number(r.principal_collection ?? r.principal ?? r.total_principal ?? r.principal_amount ?? 0) || 0;
+        row.interest_collection =
+          Number(r.interest_collection ?? r.interest ?? r.total_interest ?? r.interest_amount ?? 0) || 0;
+      }
+      return row;
+    })
+    .filter(Boolean) as LenderDashboardTrendRow[];
+}
+
+/** Donut uses `summary.model_distribution` as returned by the API (`title` + `value` per row). */
+function parseModelMixRowsFromSummary(
+  raw: LenderDashboardSummary['model_distribution'] | null | undefined,
+): { title: string; value: number }[] {
+  if (raw == null) return [];
+  if (Array.isArray(raw)) {
+    return raw
+      .map(item => {
+        if (!item || typeof item !== 'object') return null;
+        const t = item as { title?: unknown; value?: unknown };
+        const title = String(t.title ?? '').trim() || 'Model';
+        const value = Number(t.value) || 0;
+        return { title, value };
+      })
+      .filter((x): x is { title: string; value: number } => x != null);
+  }
+  const o = raw as Record<string, unknown>;
+  const rows: { title: string; value: number }[] = [];
+  if (typeof o.flat === 'number' && !Number.isNaN(o.flat)) {
+    rows.push({ title: 'Flat', value: o.flat });
+  }
+  if (typeof o.interest_periodic === 'number' && !Number.isNaN(o.interest_periodic)) {
+    rows.push({ title: 'Interest Periodic', value: o.interest_periodic });
+  }
+  if (typeof o.profit_sharing === 'number' && !Number.isNaN(o.profit_sharing)) {
+    rows.push({ title: 'Profit Sharing', value: o.profit_sharing });
+  }
+  return rows;
+}
 
 type HomeNav = NativeStackNavigationProp<LenderHomeStackParamList, 'LenderDashboard'>;
 
@@ -513,6 +576,24 @@ function makeLenderHomeStyles(colors: AppColors) {
       color: colors.text,
       letterSpacing: -0.6,
     },
+    chartHeadlineSplit: {
+      marginTop: 10,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 20,
+    },
+    chartHeadlineSplitCol: { minWidth: '42%' as const, flex: 1 },
+    chartHeadlineSplitLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.mutedText,
+      textTransform: 'uppercase',
+      letterSpacing: 0.6,
+      marginBottom: 4,
+    },
+    chartHeadlineSplitValueInterest: {
+      color: colors.pistaDeep,
+    },
     chartHeadlineMuted: {
       marginTop: 10,
       fontSize: 15,
@@ -580,27 +661,92 @@ function makeLenderHomeStyles(colors: AppColors) {
       elevation: 4,
       marginTop: 6,
     },
-    modelMixHead: { marginBottom: 12 },
+    modelMixHead: { marginBottom: 14 },
     modelMixTitle: { fontSize: 16, fontWeight: '800', color: colors.text, letterSpacing: -0.2 },
     modelMixSub: { marginTop: 4, fontSize: 12, color: colors.mutedText, lineHeight: 17 },
-    modelRow: { flexDirection: 'row', gap: 10 },
-    modelTile: {
-      flex: 1,
-      borderRadius: 16,
-      padding: 12,
-      borderWidth: 1,
+    modelMixCardsRow: {
+      flexDirection: 'row',
+      gap: 10,
+      alignItems: 'stretch',
     },
-    modelTileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    modelIcon: {
+    modelMixMiniCard: {
+      flex: 1,
+      minWidth: 96,
+      borderRadius: 16,
+      paddingHorizontal: 10,
+      paddingTop: 12,
+      paddingBottom: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(15,23,42,0.06)',
+    },
+    modelMixMiniTop: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      marginBottom: 10,
+    },
+    modelMixIconSq: {
       width: 30,
       height: 30,
-      borderRadius: 10,
+      borderRadius: 8,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    modelPct: { fontSize: 11, fontWeight: '800', color: colors.mutedText },
-    modelChipLabel: { marginTop: 10, fontSize: 11, color: colors.mutedText, fontWeight: '700' },
-    modelChipValue: { fontSize: 22, fontWeight: '900', color: colors.text, marginTop: 4, letterSpacing: -0.4 },
+    modelMixPct: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.mutedText,
+      marginTop: 2,
+    },
+    modelMixMiniName: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.mutedText,
+      lineHeight: 16,
+      minHeight: 32,
+    },
+    modelMixMiniValue: {
+      marginTop: 6,
+      fontSize: 22,
+      fontWeight: '800',
+      color: colors.text,
+      letterSpacing: -0.6,
+      fontVariant: ['tabular-nums'],
+    },
+    sectionSkeletonWrap: {
+      marginTop: 10,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.white,
+      padding: 12,
+      gap: 10,
+    },
+    paymentRowSkeleton: {
+      height: 58,
+      borderRadius: 12,
+    },
+    recentCardSkeleton: {
+      width: RECENT_CARD_W,
+      height: 170,
+      borderRadius: 20,
+    },
+    chartTitleSkeleton: { width: 160, height: 18, borderRadius: 7 },
+    chartSubSkeleton: { width: '75%', height: 12, borderRadius: 6 },
+    chartHeadlineSkeleton: { width: 220, height: 28, borderRadius: 8, marginTop: 6 },
+    periodChipSkeleton: { width: 78, height: 30, borderRadius: 999 },
+    chartPlotSkeleton: { width: '100%', height: 190, borderRadius: 16 },
+    modelCardSkeleton: {
+      flex: 1,
+      minWidth: 96,
+      height: 132,
+      borderRadius: 16,
+    },
+    heroStatSkeleton: {
+      width: '100%',
+      height: 96,
+      borderRadius: 18,
+    },
   });
 }
 
@@ -615,94 +761,24 @@ export function LenderHomeScreen() {
   const [borrowers, setBorrowers] = useState<Array<{ id: string; name: string }>>([]);
   const [loadingBorrowers, setLoadingBorrowers] = useState(false);
   const [recentFocus, setRecentFocus] = useState<Array<{ agreementId: string; title: string; subtitle: string; pendingTotal: number }>>([]);
-  const [upcomingPaymentsApi, setUpcomingPaymentsApi] = useState<UpcomingPayRow[]>([]);
+  const [dashboardPaymentBundle, setDashboardPaymentBundle] = useState<DashboardPaymentBundle | null>(null);
   const [dashboardSummary, setDashboardSummary] = useState<{
     totalLent: number;
     dueNext30Sum: number;
     modelCounts: Record<AgreementModel, number>;
     modelTitles: Record<AgreementModel, string>;
+    /** `summary.model_distribution` from lender-dashboard (exact titles from API). */
+    modelMixRows: { title: string; value: number }[];
   } | null>(null);
   const [recentIndex, setRecentIndex] = useState(0);
   const recentRef = React.useRef<ScrollView | null>(null);
-  const [paymentHistoryPreview, setPaymentHistoryPreview] = useState<UpcomingPayRow[] | undefined>(undefined);
-  const [paymentHistoryLoading, setPaymentHistoryLoading] = useState(false);
-  const [upcomingPaymentsLoading, setUpcomingPaymentsLoading] = useState(false);
+  const [paymentHistoryLoading, setPaymentHistoryLoading] = useState(true);
+  const [upcomingPaymentsLoading, setUpcomingPaymentsLoading] = useState(true);
+  const [dashboardTrend, setDashboardTrend] = useState<LenderDashboardTrendRow[]>([]);
 
   useEffect(() => {
     dispatch(applyPenaltySweep());
   }, [dispatch]);
-
-  useEffect(() => {
-    let mounted = true;
-    const run = async () => {
-      if (!auth.accessToken || !auth.refreshToken) {
-        if (mounted) {
-          setPaymentHistoryPreview(undefined);
-          setPaymentHistoryLoading(false);
-        }
-        return;
-      }
-      if (mounted) setPaymentHistoryLoading(true);
-      try {
-        const result = await getPaymentsHistoryWithRefresh(
-          { accessToken: auth.accessToken, refreshToken: auth.refreshToken },
-          { page: 1, limit: 10 },
-        );
-        if (!mounted) return;
-        dispatch(
-          setAuthTokens({
-            accessToken: result.session.accessToken,
-            refreshToken: result.session.refreshToken,
-          }),
-        );
-        setPaymentHistoryPreview(result.data.map(mapPaymentHistoryApiRow));
-      } catch {
-        if (mounted) setPaymentHistoryPreview(undefined);
-      } finally {
-        if (mounted) setPaymentHistoryLoading(false);
-      }
-    };
-    void run();
-    return () => {
-      mounted = false;
-    };
-  }, [auth.accessToken, auth.refreshToken, dispatch]);
-
-  useEffect(() => {
-    let mounted = true;
-    const run = async () => {
-      if (!auth.accessToken || !auth.refreshToken) {
-        if (mounted) {
-          setUpcomingPaymentsApi([]);
-          setUpcomingPaymentsLoading(false);
-        }
-        return;
-      }
-      if (mounted) setUpcomingPaymentsLoading(true);
-      try {
-        const result = await getUpcomingPaymentsWithRefresh(
-          { accessToken: auth.accessToken, refreshToken: auth.refreshToken },
-          { page: 1, limit: 10 },
-        );
-        if (!mounted) return;
-        dispatch(
-          setAuthTokens({
-            accessToken: result.session.accessToken,
-            refreshToken: result.session.refreshToken,
-          }),
-        );
-        setUpcomingPaymentsApi(result.data.map(mapUpcomingPaymentApiRow));
-      } catch {
-        if (mounted) setUpcomingPaymentsApi([]);
-      } finally {
-        if (mounted) setUpcomingPaymentsLoading(false);
-      }
-    };
-    void run();
-    return () => {
-      mounted = false;
-    };
-  }, [auth.accessToken, auth.refreshToken, dispatch]);
 
   const reloadAllHomeData = useCallback(async () => {
     const accessToken = auth.accessToken;
@@ -710,19 +786,17 @@ export function LenderHomeScreen() {
     if (!accessToken || !refreshToken) return;
     let session = { accessToken, refreshToken };
     try {
-      const hist = await getPaymentsHistoryWithRefresh(session, { page: 1, limit: 10 });
-      session = hist.session;
-      dispatch(setAuthTokens(session));
-      setPaymentHistoryPreview(hist.data.map(mapPaymentHistoryApiRow));
-
-      const up = await getUpcomingPaymentsWithRefresh(session, { page: 1, limit: 10 });
-      session = up.session;
-      dispatch(setAuthTokens(session));
-      setUpcomingPaymentsApi(up.data.map(mapUpcomingPaymentApiRow));
-
-      const dash = await getLenderDashboardWithRefresh(session, { type: 'daily' });
+      const dash = await getLenderDashboardWithRefresh(session, {
+        type: mapChartPeriodToDashboardType(chartPeriod),
+      });
       session = dash.session;
       dispatch(setAuthTokens(session));
+      setDashboardTrend(parseDashboardTrendRows(dash.data.trend));
+      setDashboardPaymentBundle({
+        upcoming: dash.data.upcoming_payments ?? [],
+        recent: dash.data.recent_received_payments ?? [],
+        focus: dash.data.focus ?? [],
+      });
       const focusRows = (dash.data.focus ?? []).map(r => ({
         agreementId: r.loan_id,
         title: r.loan_name || 'Loan',
@@ -749,7 +823,7 @@ export function LenderHomeScreen() {
             } else if (key === 'interest_periodic') {
               modelTitles['Periodic Interest + Flexible Principal'] =
                 String(item?.title ?? '').trim() || 'Interest Periodic';
-            } else if (key === 'profit_sharing') {
+            } else if (key === 'profit_sharing' || key === 'profit_share') {
               modelTitles['Profit Sharing'] = String(item?.title ?? '').trim() || 'Profit Sharing';
             }
             return acc;
@@ -758,7 +832,11 @@ export function LenderHomeScreen() {
       const modelCounts: Record<AgreementModel, number> = {
         'Interest First + Installment Principal': Number(modelDistributionObj.flat ?? 0),
         'Periodic Interest + Flexible Principal': Number(modelDistributionObj.interest_periodic ?? 0),
-        'Profit Sharing': Number(modelDistributionObj.profit_sharing ?? 0),
+        'Profit Sharing': Number(
+          modelDistributionObj.profit_sharing ??
+            (modelDistributionObj as Record<string, number>).profit_share ??
+            0,
+        ),
       };
       setRecentFocus(focusRows);
       setBorrowers(borrowerRows);
@@ -767,11 +845,12 @@ export function LenderHomeScreen() {
         dueNext30Sum: Number(dash.data.summary?.due_next_30_days ?? 0),
         modelCounts,
         modelTitles,
+        modelMixRows: parseModelMixRowsFromSummary(dash.data.summary?.model_distribution),
       });
     } catch (e) {
       showErrorToast(e instanceof Error ? e.message : 'Unable to refresh home');
     }
-  }, [auth.accessToken, auth.refreshToken, dispatch, showErrorToast]);
+  }, [auth.accessToken, auth.refreshToken, chartPeriod, dispatch, showErrorToast]);
 
   const { refreshing, onRefresh } = usePullToRefresh(reloadAllHomeData);
 
@@ -825,6 +904,27 @@ export function LenderHomeScreen() {
     } as Record<AgreementModel, string>,
   };
 
+  const modelMixCards = useMemo(() => {
+    const visuals: {
+      icon: keyof typeof Ionicons.glyphMap;
+      cardBg: string;
+      iconBg: string;
+    }[] = [
+      { icon: 'trending-up', cardBg: colors.cardBlue, iconBg: colors.primary },
+      { icon: 'swap-horizontal', cardBg: colors.cardPista, iconBg: colors.pistaDeep },
+      { icon: 'pie-chart', cardBg: colors.purpleSoft, iconBg: colors.purple },
+    ];
+    const counts = MODEL_MIX_ORDER.map(m => Number(stats.modelCounts[m]) || 0);
+    const total = counts.reduce((a, b) => a + b, 0);
+    return MODEL_MIX_ORDER.map((model, i) => ({
+      key: model,
+      label: stats.modelTitles[model],
+      value: counts[i],
+      pct: total > 0 ? Math.round((counts[i] / total) * 100) : 0,
+      ...visuals[i],
+    }));
+  }, [colors.cardBlue, colors.cardPista, colors.primary, colors.pistaDeep, colors.purple, colors.purpleSoft, stats.modelCounts, stats.modelTitles]);
+
   useEffect(() => {
     let mounted = true;
     const run = async () => {
@@ -832,16 +932,22 @@ export function LenderHomeScreen() {
         if (mounted) {
           setRecentFocus([]);
           setBorrowers([]);
-          setUpcomingPaymentsApi([]);
+          setDashboardPaymentBundle(null);
           setDashboardSummary(null);
+          setUpcomingPaymentsLoading(false);
+          setPaymentHistoryLoading(false);
         }
         return;
       }
-      if (mounted) setLoadingBorrowers(true);
+      if (mounted) {
+        setLoadingBorrowers(true);
+        setUpcomingPaymentsLoading(true);
+        setPaymentHistoryLoading(true);
+      }
       try {
         const result = await getLenderDashboardWithRefresh(
           { accessToken: auth.accessToken, refreshToken: auth.refreshToken },
-          { type: 'daily' },
+          { type: mapChartPeriodToDashboardType(chartPeriod) },
         );
         if (!mounted) return;
         dispatch(
@@ -850,6 +956,12 @@ export function LenderHomeScreen() {
             refreshToken: result.session.refreshToken,
           }),
         );
+        setDashboardTrend(parseDashboardTrendRows(result.data.trend));
+        setDashboardPaymentBundle({
+          upcoming: result.data.upcoming_payments ?? [],
+          recent: result.data.recent_received_payments ?? [],
+          focus: result.data.focus ?? [],
+        });
         const focusRows = (result.data.focus ?? []).map(r => ({
           agreementId: r.loan_id,
           title: r.loan_name || 'Loan',
@@ -876,7 +988,7 @@ export function LenderHomeScreen() {
               } else if (key === 'interest_periodic') {
                 modelTitles['Periodic Interest + Flexible Principal'] =
                   String(item?.title ?? '').trim() || 'Interest Periodic';
-              } else if (key === 'profit_sharing') {
+              } else if (key === 'profit_sharing' || key === 'profit_share') {
                 modelTitles['Profit Sharing'] = String(item?.title ?? '').trim() || 'Profit Sharing';
               }
               return acc;
@@ -885,7 +997,11 @@ export function LenderHomeScreen() {
         const modelCounts: Record<AgreementModel, number> = {
           'Interest First + Installment Principal': Number(modelDistributionObj.flat ?? 0),
           'Periodic Interest + Flexible Principal': Number(modelDistributionObj.interest_periodic ?? 0),
-          'Profit Sharing': Number(modelDistributionObj.profit_sharing ?? 0),
+          'Profit Sharing': Number(
+            modelDistributionObj.profit_sharing ??
+              (modelDistributionObj as Record<string, number>).profit_share ??
+              0,
+          ),
         };
         setRecentFocus(focusRows);
         setBorrowers(borrowerRows);
@@ -894,23 +1010,30 @@ export function LenderHomeScreen() {
           dueNext30Sum: Number(result.data.summary?.due_next_30_days ?? 0),
           modelCounts,
           modelTitles,
+          modelMixRows: parseModelMixRowsFromSummary(result.data.summary?.model_distribution),
         });
       } catch (e) {
         if (mounted) {
           setRecentFocus([]);
           setBorrowers([]);
           setDashboardSummary(null);
+          setDashboardTrend([]);
+          setDashboardPaymentBundle(null);
           showErrorToast(e instanceof Error ? e.message : 'Unable to load borrowers');
         }
       } finally {
-        if (mounted) setLoadingBorrowers(false);
+        if (mounted) {
+          setLoadingBorrowers(false);
+          setUpcomingPaymentsLoading(false);
+          setPaymentHistoryLoading(false);
+        }
       }
     };
     void run();
     return () => {
       mounted = false;
     };
-  }, [auth.accessToken, auth.refreshToken, dispatch, showErrorToast]);
+  }, [auth.accessToken, auth.refreshToken, chartPeriod, dispatch, showErrorToast]);
 
   useEffect(() => {
     if (recentFocus.length <= 1) return;
@@ -925,37 +1048,126 @@ export function LenderHomeScreen() {
     return () => clearInterval(t);
   }, [recentFocus.length]);
 
-  const { chartXLabels, chartValues, chartPeakIndex, chartHeadlineTotal } = useMemo(() => {
-    const { labels, buckets, peakIndex, totalInView } = buildCollectionsTrend(
-      lenderAgreements,
-      chartPeriod,
-    );
-    if (totalInView < 1) {
-      const floor = Math.max(15000, Math.round(storeStats.totalLent * 0.06));
-      const series = BASE_LENDER_CURVE.map(v => Math.round((v / 200) * floor));
+  const {
+    chartXLabels,
+    chartValues,
+    chartInterestValues,
+    chartPeakIndex,
+    chartHeadlineTotal,
+    chartHeadlinePrincipal,
+    chartHeadlineInterest,
+    chartCollectionHasSplit,
+  } = useMemo(() => {
+    const trendRows = USE_SAMPLE_LENDER_DASHBOARD_TREND
+      ? sampleLenderDashboardTrendForType(mapChartPeriodToDashboardType(chartPeriod))
+      : dashboardTrend;
+    const labels = trendRows.map(x => x.label);
+    const hasSplit =
+      trendRows.length > 0 &&
+      trendRows.some(r => r.principal_collection != null && r.interest_collection != null);
+
+    if (trendRows.length > 0 && hasSplit) {
+      const principalBuckets = trendRows.map(x => Number(x.principal_collection) || 0);
+      const interestBuckets = trendRows.map(x => Number(x.interest_collection) || 0);
+      const combined = principalBuckets.map((p, i) => p + (interestBuckets[i] ?? 0));
+      const totalInView = combined.reduce((sum, val) => sum + val, 0);
+      const principalSum = principalBuckets.reduce((s, v) => s + v, 0);
+      const interestSum = interestBuckets.reduce((s, v) => s + v, 0);
+      const peakIndex = combined.length
+        ? combined.reduce((best, cur, idx, arr) => (cur > arr[best] ? idx : best), 0)
+        : 0;
       return {
         chartXLabels: labels,
-        chartValues: series,
-        chartPeakIndex: 3,
-        chartHeadlineTotal: 0,
+        chartValues: principalBuckets,
+        chartInterestValues: interestBuckets,
+        chartPeakIndex: peakIndex,
+        chartHeadlineTotal: totalInView,
+        chartHeadlinePrincipal: principalSum,
+        chartHeadlineInterest: interestSum,
+        chartCollectionHasSplit: true,
       };
     }
-    return {
-      chartXLabels: labels,
-      chartValues: buckets,
-      chartPeakIndex: peakIndex,
-      chartHeadlineTotal: totalInView,
-    };
-  }, [lenderAgreements, chartPeriod, storeStats.totalLent]);
 
-  const upcomingPayments = useMemo(() => upcomingPaymentsApi.slice(0, 10), [upcomingPaymentsApi]);
+    const buckets = trendRows.map(x => Number(x.total_collection) || 0);
+    const totalInView = buckets.reduce((sum, val) => sum + val, 0);
+    const peakIndex = buckets.length
+      ? buckets.reduce((best, cur, idx, arr) => (cur > arr[best] ? idx : best), 0)
+      : 0;
+    if (trendRows.length > 0) {
+      return {
+        chartXLabels: labels,
+        chartValues: buckets,
+        chartInterestValues: undefined as number[] | undefined,
+        chartPeakIndex: peakIndex,
+        chartHeadlineTotal: totalInView,
+        chartHeadlinePrincipal: 0,
+        chartHeadlineInterest: 0,
+        chartCollectionHasSplit: false,
+      };
+    }
+
+    const demo = sampleLenderDashboardTrendForType(mapChartPeriodToDashboardType(chartPeriod));
+    const demoHasSplit = demo.some(
+      r => r.principal_collection != null && r.interest_collection != null,
+    );
+    if (demo.length > 0 && demoHasSplit) {
+      const principalBuckets = demo.map(x => Number(x.principal_collection) || 0);
+      const interestBuckets = demo.map(x => Number(x.interest_collection) || 0);
+      const combined = principalBuckets.map((p, i) => p + (interestBuckets[i] ?? 0));
+      const demoPeak = combined.length
+        ? combined.reduce((best, cur, idx, arr) => (cur > arr[best] ? idx : best), 0)
+        : 0;
+      const principalSum = principalBuckets.reduce((s, v) => s + v, 0);
+      const interestSum = interestBuckets.reduce((s, v) => s + v, 0);
+      return {
+        chartXLabels: demo.map(d => d.label),
+        chartValues: principalBuckets,
+        chartInterestValues: interestBuckets,
+        chartPeakIndex: demoPeak,
+        chartHeadlineTotal: principalSum + interestSum,
+        chartHeadlinePrincipal: principalSum,
+        chartHeadlineInterest: interestSum,
+        chartCollectionHasSplit: true,
+      };
+    }
+
+    const floor = Math.max(15000, Math.round(storeStats.totalLent * 0.06));
+    const series = BASE_LENDER_CURVE.map(v => Math.round((v / 200) * floor));
+    return {
+      chartXLabels: ['No', 'Data', 'Yet', '', '', ''],
+      chartValues: series,
+      chartInterestValues: undefined as number[] | undefined,
+      chartPeakIndex: 3,
+      chartHeadlineTotal: 0,
+      chartHeadlinePrincipal: 0,
+      chartHeadlineInterest: 0,
+      chartCollectionHasSplit: false,
+    };
+  }, [chartPeriod, dashboardTrend, storeStats.totalLent]);
+
+  const upcomingPayments = useMemo(() => {
+    if (!dashboardPaymentBundle) return [];
+    return enrichPaymentRowsBorrowerFromAgreements(
+      mapDashboardUpcomingPaymentsToPayRows(
+        dashboardPaymentBundle.upcoming,
+        dashboardPaymentBundle.focus,
+        lenderAgreements,
+      ).slice(0, 10),
+      lenderAgreements,
+    );
+  }, [dashboardPaymentBundle, lenderAgreements]);
 
   const receivedPayments = useMemo(() => {
-    if (paymentHistoryPreview !== undefined) return paymentHistoryPreview;
-    const rows = buildReceivedPaymentRows(lenderAgreements).slice(0, 10);
-    if (rows.length > 0) return rows;
-    return [...SAMPLE_RECEIVED_PAYMENTS];
-  }, [lenderAgreements, paymentHistoryPreview]);
+    if (!dashboardPaymentBundle) return [];
+    return enrichPaymentRowsBorrowerFromAgreements(
+      mapDashboardRecentReceivedToPayRows(
+        dashboardPaymentBundle.recent,
+        dashboardPaymentBundle.focus,
+        lenderAgreements,
+      ).slice(0, 10),
+      lenderAgreements,
+    );
+  }, [dashboardPaymentBundle, lenderAgreements]);
 
   const tabNavigate = (name: string, params?: Record<string, unknown>) => {
     const nav = parentNav() as { navigate: (n: string, p?: Record<string, unknown>) => void } | undefined;
@@ -979,6 +1191,11 @@ export function LenderHomeScreen() {
   const openCreateBorrower = () => tabNavigate('LenderBorrowers', { screen: 'CreateBorrower' });
 
   const activeCount = lenderAgreements.filter(a => a.status === 'Active' || a.status === 'Overdue').length;
+  const showHomeSkeleton =
+    (loadingBorrowers || upcomingPaymentsLoading || paymentHistoryLoading) &&
+    dashboardPaymentBundle == null &&
+    dashboardSummary == null &&
+    dashboardTrend.length === 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
@@ -1000,18 +1217,27 @@ export function LenderHomeScreen() {
         </View>
 
         <View style={styles.heroStatsStack}>
-          <StatHeroCard
-            title="Principal outstanding"
-            value={formatInrLakhCrore(stats.totalLent)}
-            variant="purple"
-            styles={styles}
-          />
-          <StatHeroCard
-            title="Due in next 30 days"
-            value={formatInrLakhCrore(stats.dueNext30Sum)}
-            variant="teal"
-            styles={styles}
-          />
+          {showHomeSkeleton ? (
+            <>
+              <SkeletonBlock style={styles.heroStatSkeleton} />
+              <SkeletonBlock style={styles.heroStatSkeleton} />
+            </>
+          ) : (
+            <>
+              <StatHeroCard
+                title="Principal outstanding"
+                value={formatInrLakhCrore(stats.totalLent)}
+                variant="purple"
+                styles={styles}
+              />
+              <StatHeroCard
+                title="Due in next 30 days"
+                value={formatInrLakhCrore(stats.dueNext30Sum)}
+                variant="teal"
+                styles={styles}
+              />
+            </>
+          )}
         </View>
 
         <SectionHeader title="Your borrowers" onSeeAll={openBorrowersList} styles={styles} />
@@ -1055,7 +1281,13 @@ export function LenderHomeScreen() {
         </ScrollView>
 
         <SectionHeader title="Recent focus" onSeeAll={openRecentFocusSeeAll} styles={styles} />
-        {recentFocus.length > 0 ? (
+        {showHomeSkeleton ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentRow}>
+            {[0, 1].map(i => (
+              <SkeletonBlock key={`recent-skeleton-${i}`} style={styles.recentCardSkeleton} />
+            ))}
+          </ScrollView>
+        ) : recentFocus.length > 0 ? (
           <ScrollView
             ref={r => {
               recentRef.current = r;
@@ -1094,39 +1326,81 @@ export function LenderHomeScreen() {
         )}
 
         <View style={styles.chartCard}>
-          <Text style={styles.chartTitle}>Collections trend</Text>
-          <Text style={styles.chartSubtitle}>Accepted repayments in the selected window (due-date basis).</Text>
-          {chartHeadlineTotal > 0 ? (
-            <Text style={styles.chartHeadline}>{formatInr(chartHeadlineTotal)}</Text>
+          {showHomeSkeleton ? (
+            <View style={{ gap: 10 }}>
+              <SkeletonBlock style={styles.chartTitleSkeleton} />
+              <SkeletonBlock style={styles.chartSubSkeleton} />
+              <SkeletonBlock style={styles.chartHeadlineSkeleton} />
+              <View style={styles.periodRow}>
+                {[0, 1].map(i => (
+                  <SkeletonBlock key={`period-skeleton-${i}`} style={styles.periodChipSkeleton} />
+                ))}
+              </View>
+              <SkeletonBlock style={styles.chartPlotSkeleton} />
+            </View>
           ) : (
-            <Text style={styles.chartHeadlineMuted}>No accepted repayments in this view yet</Text>
+            <>
+              <Text style={styles.chartTitle}>Collections trend</Text>
+              <Text style={styles.chartSubtitle}>Accepted repayments in the selected window (due-date basis).</Text>
+              {chartCollectionHasSplit ? (
+                chartHeadlineTotal > 0 ? (
+                  <View style={styles.chartHeadlineSplit}>
+                    <View style={styles.chartHeadlineSplitCol}>
+                      <Text style={styles.chartHeadlineSplitLabel}>Principal</Text>
+                      <Text style={styles.chartHeadline}>{formatInrLakhCrs(chartHeadlinePrincipal)}</Text>
+                    </View>
+                    <View style={styles.chartHeadlineSplitCol}>
+                      <Text style={styles.chartHeadlineSplitLabel}>Interest</Text>
+                      <Text style={[styles.chartHeadline, styles.chartHeadlineSplitValueInterest]}>
+                        {formatInrLakhCrs(chartHeadlineInterest)}
+                      </Text>
+                    </View>
+                  </View>
+                ) : (
+                  <Text style={styles.chartHeadlineMuted}>No accepted repayments in this view yet</Text>
+                )
+              ) : chartHeadlineTotal > 0 ? (
+                <Text style={styles.chartHeadline}>{formatInr(chartHeadlineTotal)}</Text>
+              ) : (
+                <Text style={styles.chartHeadlineMuted}>No accepted repayments in this view yet</Text>
+              )}
+              <View style={styles.periodRow}>
+                {PERIOD_TABS.map(({ key, label }) => (
+                  <Pressable
+                    key={key}
+                    onPress={() => setChartPeriod(key)}
+                    style={[styles.periodChip, chartPeriod === key && styles.periodChipActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: chartPeriod === key }}
+                  >
+                    <Text style={[styles.periodChipText, chartPeriod === key && styles.periodChipTextActive]}>
+                      {label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={styles.chartPlotBleed}>
+                <EarningsVsPaymentsChart
+                  variant="collectionTrend"
+                  values={chartValues}
+                  secondaryValues={chartInterestValues}
+                  peakIndex={chartPeakIndex}
+                  xLabels={chartXLabels}
+                  showSelectionCursor={false}
+                />
+              </View>
+            </>
           )}
-          <View style={styles.periodRow}>
-            {PERIOD_TABS.map(({ key, label }) => (
-              <Pressable
-                key={key}
-                onPress={() => setChartPeriod(key)}
-                style={[styles.periodChip, chartPeriod === key && styles.periodChipActive]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: chartPeriod === key }}
-              >
-                <Text style={[styles.periodChipText, chartPeriod === key && styles.periodChipTextActive]}>
-                  {label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <View style={styles.chartPlotBleed}>
-            <EarningsVsPaymentsChart
-              values={chartValues}
-              peakIndex={chartPeakIndex}
-              xLabels={chartXLabels}
-            />
-          </View>
         </View>
 
         <SectionHeader title="Upcoming payments" onSeeAll={openUpcomingSeeAll} styles={styles} />
-        {upcomingPaymentsLoading ? (
+        {showHomeSkeleton ? (
+          <View style={styles.sectionSkeletonWrap}>
+            {[0, 1, 2].map(i => (
+              <SkeletonBlock key={`upcoming-skeleton-${i}`} style={styles.paymentRowSkeleton} />
+            ))}
+          </View>
+        ) : upcomingPaymentsLoading ? (
           <View style={[styles.upcomingEmpty, { paddingVertical: 20 }]}>
             <ActivityIndicator color={colors.primary} />
             <Text style={[styles.upcomingEmptyText, { marginTop: 8 }]}>Loading upcoming…</Text>
@@ -1158,59 +1432,44 @@ export function LenderHomeScreen() {
             <Text style={styles.modelMixTitle}>Model mix</Text>
             <Text style={styles.modelMixSub}>Distribution of your agreements by model</Text>
           </View>
-          <View style={styles.modelRow}>
-            {(
-              [
-                {
-                  label: stats.modelTitles['Interest First + Installment Principal'],
-                  key: 'Interest First + Installment Principal',
-                  icon: 'trending-up',
-                  tint: colors.primarySoft,
-                  border: colors.primaryBorder,
-                  iconBg: 'rgba(61,90,254,0.12)',
-                  iconColor: colors.primary,
-                },
-                {
-                  label: stats.modelTitles['Periodic Interest + Flexible Principal'],
-                  key: 'Periodic Interest + Flexible Principal',
-                  icon: 'swap-horizontal',
-                  tint: colors.pistaSoft,
-                  border: 'rgba(13,148,136,0.22)',
-                  iconBg: 'rgba(13,148,136,0.10)',
-                  iconColor: colors.pistaDeep,
-                },
-                {
-                  label: stats.modelTitles['Profit Sharing'],
-                  key: 'Profit Sharing',
-                  icon: 'pie-chart',
-                  tint: colors.purpleSoft,
-                  border: colors.purpleBorder,
-                  iconBg: 'rgba(124,58,237,0.10)',
-                  iconColor: colors.purple,
-                },
-              ] as const
-            ).map(m => {
-              const count = stats.modelCounts[m.key];
-              const total = Object.values(stats.modelCounts).reduce((s, v) => s + v, 0) || 1;
-              const pct = Math.round((count / total) * 100);
-              return (
-                <View key={m.key} style={[styles.modelTile, { backgroundColor: m.tint, borderColor: m.border }]}>
-                  <View style={styles.modelTileTop}>
-                    <View style={[styles.modelIcon, { backgroundColor: m.iconBg }]}>
-                      <Ionicons name={m.icon} size={16} color={m.iconColor} />
+          {showHomeSkeleton ? (
+            <View style={styles.modelMixCardsRow}>
+              {[0, 1, 2].map(i => (
+                <SkeletonBlock key={`model-skeleton-${i}`} style={styles.modelCardSkeleton} />
+              ))}
+            </View>
+          ) : (
+            <View style={styles.modelMixCardsRow}>
+              {modelMixCards.map(row => (
+                <View
+                  key={row.key}
+                  style={[styles.modelMixMiniCard, { backgroundColor: row.cardBg }]}
+                  accessibilityLabel={`${row.label}, ${row.value} agreements, ${row.pct} percent`}
+                >
+                  <View style={styles.modelMixMiniTop}>
+                    <View style={[styles.modelMixIconSq, { backgroundColor: row.iconBg }]}>
+                      <Ionicons name={row.icon} size={17} color="#FFFFFF" />
                     </View>
-                    <Text style={styles.modelPct}>{pct}%</Text>
+                    <Text style={styles.modelMixPct}>{row.pct}%</Text>
                   </View>
-                  <Text style={styles.modelChipLabel}>{m.label}</Text>
-                  <Text style={styles.modelChipValue}>{count}</Text>
+                  <Text style={styles.modelMixMiniName} numberOfLines={2}>
+                    {row.label}
+                  </Text>
+                  <Text style={styles.modelMixMiniValue}>{row.value}</Text>
                 </View>
-              );
-            })}
-          </View>
+              ))}
+            </View>
+          )}
         </View>
         
         <SectionHeader title="Payment history" onSeeAll={openReceivedSeeAll} styles={styles} />
-        {paymentHistoryLoading ? (
+        {showHomeSkeleton ? (
+          <View style={styles.sectionSkeletonWrap}>
+            {[0, 1, 2].map(i => (
+              <SkeletonBlock key={`received-skeleton-${i}`} style={styles.paymentRowSkeleton} />
+            ))}
+          </View>
+        ) : paymentHistoryLoading ? (
           <View style={[styles.upcomingEmpty, { paddingVertical: 20 }]}>
             <ActivityIndicator color={colors.primary} />
             <Text style={[styles.upcomingEmptyText, { marginTop: 8 }]}>Loading payments…</Text>
@@ -1228,7 +1487,9 @@ export function LenderHomeScreen() {
                   row={row}
                   index={index}
                   featured={index === 0}
-                  onPress={() => openAgreementDetail(row.agreementId)}
+                  onPress={() => {
+                    if (row.agreementId) openAgreementDetail(row.agreementId);
+                  }}
                 />
               ))}
             </ScrollView>

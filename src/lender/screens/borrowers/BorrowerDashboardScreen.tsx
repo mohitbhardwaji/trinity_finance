@@ -50,6 +50,12 @@ function trustLevelFromApiRating(raw: unknown): BorrowerTrustLevel | null {
   return STAR_TO_TRUST[r - 1];
 }
 
+function formatGraphLabel(period: string): string {
+  const d = new Date(period);
+  if (Number.isNaN(d.getTime())) return period;
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
 function makeBorrowerDashboardStyles(colors: AppColors) {
   return StyleSheet.create({
     scrollPad: { paddingBottom: 28 },
@@ -116,9 +122,26 @@ function makeBorrowerDashboardStyles(colors: AppColors) {
     },
     chartTitle: { fontSize: 16, fontWeight: '800', color: colors.text },
     chartSubtitle: { marginTop: 6, fontSize: 12, color: colors.mutedText, lineHeight: 17, marginBottom: 6 },
-    miniStats: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+    chartHeadlineSplit: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 16,
+      marginBottom: 8,
+    },
+    chartHeadlineSplitCol: { minWidth: '42%' as const, flex: 1 },
+    chartHeadlineSplitLabel: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: colors.mutedText,
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+      marginBottom: 4,
+    },
+    chartHeadlineSplitValue: { fontSize: 20, fontWeight: '800', color: colors.text, letterSpacing: -0.4 },
+    chartHeadlineSplitValueInterest: { color: colors.pistaDeep },
+    miniStats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
     mini: {
-      flex: 1,
+      width: '31%',
       backgroundColor: colors.surface,
       borderRadius: 12,
       padding: 10,
@@ -261,14 +284,74 @@ export function BorrowerDashboardScreen() {
     };
   }, [borrower]);
 
-  const { chartValues, peakIndex } = useMemo(() => {
-    // Placeholder until backend exposes repayments-by-weekday for borrower.
-    // Keep the sample curve scaled by deployed amount so it "feels" responsive.
+  const {
+    chartValues,
+    chartSecondaryValues,
+    chartLabels,
+    peakIndex,
+    chartGraphHasSplit,
+    chartGraphPrincipalSum,
+    chartGraphInterestSum,
+    chartGraphTotal,
+  } = useMemo(() => {
+    const rows = Array.isArray(borrower?.graph) ? borrower.graph : [];
+    if (rows.length > 0) {
+      const labels = rows.map(r => String(r.label ?? '').trim() || formatGraphLabel(String(r.period ?? '')));
+      const hasSplit = rows.some(
+        r => r.principal_repayment != null && r.interest_repayment != null,
+      );
+      if (hasSplit) {
+        const principal = rows.map(r => Number(r.principal_repayment) || 0);
+        const interest = rows.map(r => Number(r.interest_repayment) || 0);
+        const combined = principal.map((p, i) => p + (interest[i] ?? 0));
+        const peakIdx = combined.length
+          ? combined.reduce((best, v, i, arr) => (v > arr[best] ? i : best), 0)
+          : 0;
+        const principalSum = principal.reduce((s, v) => s + v, 0);
+        const interestSum = interest.reduce((s, v) => s + v, 0);
+        return {
+          chartValues: principal,
+          chartSecondaryValues: interest,
+          chartLabels: labels,
+          peakIndex: peakIdx,
+          chartGraphHasSplit: true,
+          chartGraphPrincipalSum: principalSum,
+          chartGraphInterestSum: interestSum,
+          chartGraphTotal: principalSum + interestSum,
+        };
+      }
+      const values = rows.map(r => Number(r.total_repayment) || 0);
+      const peakIdx = values.length
+        ? values.reduce((best, v, i, arr) => (v > arr[best] ? i : best), 0)
+        : 0;
+      const total = values.reduce((s, v) => s + v, 0);
+      return {
+        chartValues: values,
+        chartSecondaryValues: undefined as number[] | undefined,
+        chartLabels: labels,
+        peakIndex: peakIdx,
+        chartGraphHasSplit: false,
+        chartGraphPrincipalSum: 0,
+        chartGraphInterestSum: 0,
+        chartGraphTotal: total,
+      };
+    }
+    // Fallback curve if API graph is empty.
     const scale = Math.min(1.12, 0.38 + stats.principal / 420000);
     const series = BASE_BORROWER_CURVE.map(v => Math.round(v * scale));
+    const fallbackLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const peakIdx = series.reduce((best, v, i, arr) => (v > arr[best] ? i : best), 0);
-    return { chartValues: series, peakIndex: peakIdx };
-  }, [stats.principal]);
+    return {
+      chartValues: series,
+      chartSecondaryValues: undefined as number[] | undefined,
+      chartLabels: fallbackLabels,
+      peakIndex: peakIdx,
+      chartGraphHasSplit: false,
+      chartGraphPrincipalSum: 0,
+      chartGraphInterestSum: 0,
+      chartGraphTotal: 0,
+    };
+  }, [borrower?.graph, stats.principal]);
 
   const selectedStars = useMemo(() => {
     const raw = borrower?.rating;
@@ -383,9 +466,28 @@ export function BorrowerDashboardScreen() {
         <View style={styles.chartCard}>
           <Text style={styles.chartTitle}>Repayments trend</Text>
           <Text style={styles.chartSubtitle}>
-            Accepted payments by weekday for this borrower (sample curve when empty).
+            Repayment trend from borrower detail API.
           </Text>
-          <EarningsVsPaymentsChart values={chartValues} maxY={200} peakIndex={peakIndex} />
+          {chartGraphHasSplit && chartGraphTotal > 0 ? (
+            <View style={styles.chartHeadlineSplit}>
+              <View style={styles.chartHeadlineSplitCol}>
+                <Text style={styles.chartHeadlineSplitLabel}>Principal</Text>
+                <Text style={styles.chartHeadlineSplitValue}>{formatInr(chartGraphPrincipalSum)}</Text>
+              </View>
+              <View style={styles.chartHeadlineSplitCol}>
+                <Text style={styles.chartHeadlineSplitLabel}>Interest</Text>
+                <Text style={[styles.chartHeadlineSplitValue, styles.chartHeadlineSplitValueInterest]}>
+                  {formatInr(chartGraphInterestSum)}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+          <EarningsVsPaymentsChart
+            values={chartValues}
+            secondaryValues={chartSecondaryValues}
+            peakIndex={peakIndex}
+            xLabels={chartLabels}
+          />
         </View>
 
         <View style={styles.miniStats}>
@@ -400,6 +502,14 @@ export function BorrowerDashboardScreen() {
           <View style={styles.mini}>
             <Text style={styles.miniLbl}>Received</Text>
             <Text style={[styles.miniVal, { color: colors.pistaDeep }]}>{formatCompactInr(stats.received)}</Text>
+          </View>
+          <View style={styles.mini}>
+            <Text style={styles.miniLbl}>Closed loans</Text>
+            <Text style={styles.miniVal}>{stats.closed}</Text>
+          </View>
+          <View style={styles.mini}>
+            <Text style={styles.miniLbl}>Overdue loans</Text>
+            <Text style={[styles.miniVal, { color: colors.danger }]}>{stats.overdue}</Text>
           </View>
         </View>
 

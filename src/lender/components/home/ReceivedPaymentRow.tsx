@@ -5,7 +5,7 @@ import type { AppColors } from '../../../theme/colors';
 import { useTheme } from '../../../theme';
 import { formatInr, initials } from '../../../utils/currency';
 import type { UpcomingPayRow } from '../../utils/lenderHomeLists';
-import { formatDueLabel, formatPaidAtLabel } from '../../utils/lenderHomeLists';
+import { formatDueLabel, formatPaidAtLabel, formatPaymentRowDisplay } from '../../utils/lenderHomeLists';
 
 const AVATAR_RING = ['#7C3AED', '#0D9488', '#3D5AFE', '#0EA5E9', '#059669', '#C026D3'] as const;
 
@@ -22,14 +22,10 @@ export function ReceivedPaymentRow({
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeReceivedPaymentRowStyles(colors), [colors]);
-  const hasBorrower = Boolean(row.borrowerName?.trim());
-  const headline = hasBorrower ? row.borrowerName : row.agreementTitle;
-  const secondary = hasBorrower
-    ? `Received · ${formatDueLabel(row.dueDate)}`
-    : row.paidAt
-      ? `${row.statusLabel ?? 'Paid'} · ${formatPaidAtLabel(row.paidAt)}`
-      : `${row.statusLabel ?? 'Due'} · ${formatDueLabel(row.dueDate)}`;
-  const tertiary = hasBorrower ? row.agreementTitle : null;
+  const { primaryTitle, avatarLabel } = formatPaymentRowDisplay(row);
+  const secondary = row.paidAt
+    ? `${row.statusLabel ?? 'Paid'} · ${formatPaidAtLabel(row.paidAt)}`
+    : `${row.statusLabel ?? 'Received'} · ${formatDueLabel(row.dueDate)}`;
   return (
     <Pressable
       onPress={onPress}
@@ -39,23 +35,18 @@ export function ReceivedPaymentRow({
         pressed && styles.rowPressed,
       ]}
       accessibilityRole="button"
-      accessibilityLabel={`${headline}, ${secondary}`}
+      accessibilityLabel={`${primaryTitle}, ${secondary}`}
     >
       <View style={[styles.avatar, { borderColor: AVATAR_RING[index % AVATAR_RING.length] }]}>
-        <Text style={styles.avatarText}>{initials(headline)}</Text>
+        <Text style={styles.avatarText}>{initials(avatarLabel)}</Text>
       </View>
       <View style={styles.mid}>
-        <Text style={styles.primary} numberOfLines={1}>
-          {headline}
+        <Text style={styles.primary} numberOfLines={2}>
+          {primaryTitle}
         </Text>
         <Text style={styles.secondary} numberOfLines={2}>
           {secondary}
         </Text>
-        {tertiary ? (
-          <Text style={styles.tertiary} numberOfLines={1}>
-            {tertiary}
-          </Text>
-        ) : null}
       </View>
       <View style={styles.right}>
         <Text style={[styles.amount, { color: colors.pistaDeep }]}>{formatInr(row.amount)}</Text>
@@ -103,7 +94,6 @@ function makeReceivedPaymentRowStyles(colors: AppColors) {
   mid: { flex: 1, minWidth: 0 },
   primary: { fontSize: 15, fontWeight: '700', color: colors.text },
   secondary: { marginTop: 3, fontSize: 12, color: colors.mutedText, fontWeight: '500' },
-  tertiary: { marginTop: 2, fontSize: 12, color: colors.mutedText, fontWeight: '500' },
   right: { alignItems: 'flex-end', gap: 6 },
   amount: {
     fontSize: 15,

@@ -7,6 +7,12 @@ export type AgreementModelKey = string;
 export type AgreementFlowParamList = {
   AgreementsList: { lockedRole?: 'Lender' | 'Borrower' } | undefined;
   AgreementDetail: { agreementId: string };
+  LoanClosing: {
+    agreementId: string;
+    borrowerName: string;
+    outstandingAmount: number;
+    pendingInstallments: number;
+  };
   SelectAgreementType: { lenderOnly?: boolean } | undefined;
   CreateAgreement:
     | {

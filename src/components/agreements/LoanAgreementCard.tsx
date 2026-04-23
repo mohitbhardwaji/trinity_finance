@@ -7,14 +7,6 @@ import { useTheme } from '../../theme';
 import type { Agreement } from '../../types';
 import { formatInrDetailed } from '../../utils/currency';
 
-function formatTenureLabel(months: number): string {
-  if (months >= 12 && months % 12 === 0) {
-    const y = months / 12;
-    return `${y} year${y === 1 ? '' : 's'}`;
-  }
-  return `${months} month${months === 1 ? '' : 's'}`;
-}
-
 function monthsElapsedSince(iso: string): number {
   const start = new Date(iso);
   const now = new Date();
@@ -116,17 +108,17 @@ export function LoanAgreementCard({ agreement, variant, onViewDetails, onTransac
               <Text style={styles.kValueAccent}>{agreement.interestOrProfitPercent} %</Text>
             </View>
             <View style={styles.kvRow}>
-              <Text style={styles.kLabel}>Loan tenure</Text>
-              <Text style={styles.kValue}>{formatTenureLabel(agreement.timelineMonths)}</Text>
+              <Text style={styles.kLabel}>Installments</Text>
+              <Text style={styles.kValue}>{totalMonths}</Text>
             </View>
           </View>
 
-          <Text style={styles.progressTitle}>Tenure completed</Text>
+          <Text style={styles.progressTitle}>Installments completed</Text>
           <View style={styles.track}>
             <View style={[styles.trackFill, { width: `${Math.round(progress * 100)}%` }]} />
           </View>
           <Text style={styles.progressMeta}>
-            {elapsedMonths} months / {totalMonths} months
+            {elapsedMonths} / {totalMonths}
           </Text>
 
           {variant === 'lender' ? (

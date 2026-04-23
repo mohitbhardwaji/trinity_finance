@@ -45,6 +45,18 @@ export function formatInrLakhCrore(value: number) {
   return formatInr(value);
 }
 
+/** Compact lakh / crore suffixes: **L** and **Crs** (e.g. ₹12.50 L, ₹1.25 Crs). */
+export function formatInrLakhCrs(value: number) {
+  const abs = Math.abs(value);
+  if (abs >= 10000000) {
+    return `₹${(value / 10000000).toFixed(2)} Crs`;
+  }
+  if (abs >= 100000) {
+    return `₹${(value / 100000).toFixed(2)} L`;
+  }
+  return formatInr(value);
+}
+
 export function initials(name: string) {
   return name
     .split(' ')

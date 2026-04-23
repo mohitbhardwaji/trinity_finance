@@ -14,7 +14,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { RouteProp, useRoute } from '@react-navigation/native';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
@@ -73,6 +74,7 @@ function parseYmdLocal(ymd: string): Date {
 }
 
 function deriveAgreementStatusFromDetail(data: AgreementDetailData): AgreementStatus {
+  if (data.is_closed) return 'Completed';
   if (data.amounts.remaining_amount <= 0) return 'Completed';
   const timeline = Array.isArray(data.timeline) ? data.timeline : [];
   const today = new Date();
@@ -270,14 +272,6 @@ function agreementFromDetailApi(data: AgreementDetailData, currentUserId: string
     scheduleInstallments,
     isFlagged: Boolean(data.is_flagged),
   };
-}
-
-function latestAcceptedPayment(payments: PaymentItem[]): PaymentItem | null {
-  const accepted = payments.filter(p => p.status === 'Accepted');
-  if (accepted.length === 0) return null;
-  return accepted.reduce((a, b) =>
-    new Date(a.dueDate).getTime() >= new Date(b.dueDate).getTime() ? a : b,
-  );
 }
 
 function TenureStarTimeline({
@@ -520,6 +514,7 @@ function PaymentScheduleRow({
   onPaymentUpdated,
   formatAmount,
   onViewProofs,
+  loanClosed,
 }: {
   payment: PaymentItem;
   index: number;
@@ -530,6 +525,7 @@ function PaymentScheduleRow({
   onPaymentUpdated: () => void;
   formatAmount: (n: number) => string;
   onViewProofs: (urls: string[], startIndex?: number, title?: string) => void;
+  loanClosed: boolean;
 }) {
   const { colors } = useTheme();
   const payRowStyles = useMemo(() => makePayRowStyles(colors), [colors]);
@@ -556,8 +552,18 @@ function PaymentScheduleRow({
   const hasProof = proofList.length > 0;
   const primaryProofUrl = proofList[0];
   const verificationRaw = (payment.verificationStatus ?? '').trim().toLowerCase();
-  const needsVerify = youAreLender && payment.status === 'Pending' && (verificationRaw === '' || verificationRaw === 'pending');
-  const canRevertVerified = youAreLender && (verificationRaw === 'verified' || verificationRaw === 'approved' || verificationRaw === 'settle' || verificationRaw === 'settled');
+  const needsVerify =
+    !loanClosed &&
+    youAreLender &&
+    payment.status === 'Pending' &&
+    (verificationRaw === '' || verificationRaw === 'pending');
+  const canRevertVerified =
+    !loanClosed &&
+    youAreLender &&
+    (verificationRaw === 'verified' ||
+      verificationRaw === 'approved' ||
+      verificationRaw === 'settle' ||
+      verificationRaw === 'settled');
   const revertPhraseMatches = revertConfirmInput.trim().toLowerCase() === REVERT_CONFIRM_PHRASE.toLowerCase();
   const dueAmount = safeAmount(payment.amount);
   const paidAmount = safeAmount(payment.paidAmount);
@@ -761,7 +767,7 @@ function PaymentScheduleRow({
             <Text style={payRowStyles.payDate}>{formatScheduleDate(payment.dueDate)}</Text>
           </View>
           <View style={payRowStyles.titleRowRight}>
-            {!youAreLender ? (
+            {!youAreLender && !loanClosed ? (
               <Pressable
                 onPress={openEditModal}
                 style={({ pressed }) => [payRowStyles.editIconBtn, pressed && payRowStyles.btnPressed]}
@@ -818,6 +824,7 @@ function PaymentScheduleRow({
         </View>
 
         <View style={payRowStyles.actionRow}>
+          {loanClosed ? <Text style={payRowStyles.closedLoanHint}>Loan closed. View only.</Text> : null}
           {hasProof && primaryProofUrl ? (
             <Pressable
               onPress={() => onViewProofs(proofList, 0, 'Payment proof')}
@@ -1088,14 +1095,13 @@ export function AgreementDetailScreen() {
   const revertModalStyles = useMemo(() => makeRevertModalStyles(colors), [colors]);
   const layoutStyles = useMemo(() => makeAgreementDetailLayoutStyles(colors), [colors]);
   const route = useRoute<RouteProp<AgreementFlowParamList, 'AgreementDetail'>>();
+  const navigation = useNavigation<NativeStackNavigationProp<AgreementFlowParamList>>();
   const { agreementId } = route.params;
   const dispatch = useAppDispatch();
   const { showErrorToast } = useErrorToast();
   const { agreements, currentUserId, auth } = useAppSelector(s => s);
   const [detailPayload, setDetailPayload] = useState<AgreementDetailData | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
-  const [revertModalOpen, setRevertModalOpen] = useState(false);
-  const [revertConfirmInput, setRevertConfirmInput] = useState('');
   const [proofViewer, setProofViewer] = useState<{
     urls: string[];
     index: number;
@@ -1198,7 +1204,7 @@ export function AgreementDetailScreen() {
       : true
     : agreement.lender.id === currentUserId;
   const formatMoney = youAreLender ? formatInr : formatInrNoWholeRound;
-  const counterparty = youAreLender ? agreement.borrower : agreement.lender;
+  const borrowerContact = agreement.borrower;
   const paidTotal = agreement.payments.filter(p => p.status === 'Accepted').reduce((s, p) => s + p.amount, 0);
   const principalDisplay = detailPayload?.amounts.principal ?? agreement.principal;
   const paidDisplay = detailPayload?.amounts.total_paid ?? paidTotal;
@@ -1210,6 +1216,9 @@ export function AgreementDetailScreen() {
   const nextPaymentPending =
     sortedPayments.find(p => paymentNeedsLenderReview(p, youAreLender)) ??
     sortedPayments.find(p => (p.recordStatus ?? 'pending') === 'pending' && p.status === 'Pending');
+  const pendingInstallments = sortedSchedule.filter(
+    s => s.status !== 'Accepted' || s.statusLabel === 'Overdue',
+  ).length;
 
   const borrowerShort = agreement.borrower.name.split(/\s+/)[0] ?? 'Borrower';
   const lenderDone = agreement.acceptedByBoth;
@@ -1221,62 +1230,24 @@ export function AgreementDetailScreen() {
         agreement.status !== 'Disputed';
 
   const dial = () => {
-    const raw = counterparty.phone.replace(/\s/g, '');
+    const raw = borrowerContact.phone.replace(/\s/g, '');
     void Linking.openURL(`tel:${raw}`);
   };
 
-  const hasCollateral = Boolean(agreement.collateral?.trim()) || Boolean(agreement.collateralImageUrl);
+  const collateralImageUrls = Array.isArray(detailPayload?.collateral.images)
+    ? detailPayload!.collateral.images.map(x => String(x).trim()).filter(Boolean)
+    : agreement.collateralImageUrl
+      ? [agreement.collateralImageUrl]
+      : [];
+  const collateralDescription = detailPayload?.collateral.description?.trim() || agreement.collateral?.trim() || '';
+  const hasCollateral = Boolean(collateralDescription) || collateralImageUrls.length > 0;
   const collateralPrimary =
-    agreement.collateral?.split('\n')[0]?.trim() ||
-    (agreement.collateralImageUrl ? 'Photo attached' : '') ||
+    collateralDescription ||
+    (collateralImageUrls.length > 0 ? 'Document attached' : '') ||
     'None specified';
-  const collateralTag =
-    agreement.collateral && agreement.collateral.includes('\n')
-      ? agreement.collateral.split('\n')[1]?.trim()
-      : undefined;
-
-  const latestReceived = latestAcceptedPayment(sortedPayments);
-  const canRevertLatestReceived =
-    youAreLender && latestReceived != null && agreement.status !== 'Disputed';
-
-  const revertPhraseMatches =
-    revertConfirmInput.trim().toLowerCase() === REVERT_CONFIRM_PHRASE.toLowerCase();
-
-  const openRevertModal = () => {
-    setRevertConfirmInput('');
-    setRevertModalOpen(true);
-  };
-
-  const closeRevertModal = () => {
-    setRevertModalOpen(false);
-    setRevertConfirmInput('');
-  };
-
-  const submitRevertFromModal = () => {
-    if (!revertPhraseMatches || !latestReceived) return;
-    if (!auth.accessToken || !auth.refreshToken) {
-      showErrorToast('Please sign in again');
-      return;
-    }
-    const session = { accessToken: auth.accessToken, refreshToken: auth.refreshToken };
-    void (async () => {
-      try {
-        const nextSession = await revertPaymentWithRefresh(session, { payment_id: latestReceived.id });
-        dispatch(
-          setAuthTokens({
-            accessToken: nextSession.accessToken,
-            refreshToken: nextSession.refreshToken,
-          }),
-        );
-        closeRevertModal();
-        await loadAgreementDetail();
-      } catch (e) {
-        showErrorToast(e instanceof Error ? e.message : 'Could not revert payment');
-      }
-    })();
-  };
 
   const loanFlagged = Boolean(detailPayload?.is_flagged ?? agreement.isFlagged);
+  const isLoanClosed = Boolean(detailPayload?.is_closed);
 
   const submitLoanFlagToggle = async () => {
     if (!auth.accessToken || !auth.refreshToken || loanFlagBusy) return;
@@ -1317,7 +1288,7 @@ export function AgreementDetailScreen() {
             {agreement.lender.name} (Lender) and {agreement.borrower.name} (Borrower).
           </Text>
           <Text style={sharedStyles.metaText}>You are the {youAreLender ? 'lender' : 'borrower'}.</Text>
-          {youAreLender ? (
+          {youAreLender && !isLoanClosed ? (
             <View
               style={{
                 marginTop: 14,
@@ -1364,11 +1335,17 @@ export function AgreementDetailScreen() {
               </Pressable>
             </View>
           ) : null}
+          {isLoanClosed ? (
+            <View style={layoutStyles.closedPillRow}>
+              <StatusPill status="Completed" />
+              <Text style={layoutStyles.closedPillHint}>Loan is closed. Edit actions are disabled.</Text>
+            </View>
+          ) : null}
           <Text style={sharedStyles.metaStrong}>Model: {agreement.model}</Text>
           <Pressable style={detailStyles.callRow} onPress={dial}>
             <Ionicons name="call-outline" size={20} color={colors.primary} />
-            <Text style={detailStyles.callText}>Call {counterparty.name}</Text>
-            <Text style={sharedStyles.metaText}>{counterparty.phone}</Text>
+            <Text style={detailStyles.callText}>Call {borrowerContact.name}</Text>
+            <Text style={sharedStyles.metaText}>{borrowerContact.phone}</Text>
           </Pressable>
         </View>
 
@@ -1446,15 +1423,6 @@ export function AgreementDetailScreen() {
               {formatScheduleDate(nextPaymentPending.dueDate)}
             </Text>
           ) : null}
-          {canRevertLatestReceived && latestReceived ? (
-            <Pressable
-              onPress={openRevertModal}
-              style={({ pressed }) => [layoutStyles.revertBtn, pressed && payRowStyles.btnPressed]}
-            >
-              <Ionicons name="arrow-undo-outline" size={18} color={colors.danger} />
-              <Text style={layoutStyles.revertBtnText}>Revert latest received</Text>
-            </Pressable>
-          ) : null}
           {sortedPayments.length === 0 ? (
             <Text style={[sharedStyles.metaText, { marginTop: 8 }]}>No payment submissions yet.</Text>
           ) : (
@@ -1477,6 +1445,7 @@ export function AgreementDetailScreen() {
                     onPaymentUpdated={() => void loadAgreementDetail()}
                     formatAmount={formatMoney}
                     onViewProofs={openProofs}
+                    loanClosed={isLoanClosed}
                   />
                 ))}
               </ScrollView>
@@ -1497,27 +1466,41 @@ export function AgreementDetailScreen() {
               <Text style={layoutStyles.collateralName} numberOfLines={2}>
                 {collateralPrimary}
               </Text>
-              {collateralTag ? (
-                <View style={layoutStyles.collateralTag}>
-                  <Text style={layoutStyles.collateralTagText}>{collateralTag}</Text>
-                </View>
+              {collateralDescription ? (
+                <Text style={layoutStyles.collateralDescription} numberOfLines={4}>
+                  {collateralDescription}
+                </Text>
               ) : null}
             </View>
             {hasCollateral ? <Text style={layoutStyles.collateralAmount}>{formatMoney(principalDisplay)}</Text> : null}
           </View>
-          {agreement.collateralImageUrl ? (
-            <Pressable
-              onPress={() => openProofs([agreement.collateralImageUrl!], 0, 'Collateral')}
-              style={({ pressed }) => [layoutStyles.collateralPhotoTap, pressed && payRowStyles.btnPressed]}
-              accessibilityRole="button"
-              accessibilityLabel="View collateral image"
-            >
-              <Image
-                source={{ uri: agreement.collateralImageUrl }}
-                style={layoutStyles.collateralPhotoInner}
-                resizeMode="cover"
-              />
-            </Pressable>
+          {collateralImageUrls.length > 0 ? (
+            <>
+              <Pressable
+                onPress={() => openProofs(collateralImageUrls, 0, 'Collateral documents')}
+                style={({ pressed }) => [layoutStyles.collateralDocBtn, pressed && payRowStyles.btnPressed]}
+                accessibilityRole="button"
+                accessibilityLabel="View collateral documents"
+              >
+                <Ionicons name="document-text-outline" size={18} color={colors.primary} />
+                <Text style={layoutStyles.collateralDocBtnText}>
+                  View document{collateralImageUrls.length > 1 ? 's' : ''}
+                </Text>
+                <Text style={layoutStyles.collateralDocBtnCount}>{collateralImageUrls.length}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => openProofs(collateralImageUrls, 0, 'Collateral documents')}
+                style={({ pressed }) => [layoutStyles.collateralPhotoTap, pressed && payRowStyles.btnPressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Preview collateral image"
+              >
+                <Image
+                  source={{ uri: collateralImageUrls[0] }}
+                  style={layoutStyles.collateralPhotoInner}
+                  resizeMode="cover"
+                />
+              </Pressable>
+            </>
           ) : null}
           {hasCollateral ? (
             <Text style={layoutStyles.collateralFoot}>Principal covered under this agreement</Text>
@@ -1525,6 +1508,45 @@ export function AgreementDetailScreen() {
             <Text style={layoutStyles.collateralFoot}>Add collateral details when you formalize security.</Text>
           )}
         </View>
+
+        {youAreLender && agreement.status !== 'Completed' && !isLoanClosed ? (
+          <View style={layoutStyles.loanCloseCard}>
+            <View style={layoutStyles.loanCloseHead}>
+              <View style={layoutStyles.loanCloseIcon}>
+                <Ionicons name="shield-checkmark-outline" size={20} color={colors.warningText} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={layoutStyles.loanCloseTitle}>Close / settle this loan</Text>
+                <Text style={layoutStyles.loanCloseSub}>
+                  Finalize the agreement after review. Pending installments will be settled.
+                </Text>
+              </View>
+            </View>
+            <View style={layoutStyles.loanCloseMetaRow}>
+              <Text style={layoutStyles.loanCloseMeta}>
+                Outstanding: <Text style={layoutStyles.loanCloseMetaStrong}>{formatMoney(remainingDisplay)}</Text>
+              </Text>
+              <Text style={layoutStyles.loanCloseMeta}>
+                Pending installments:{' '}
+                <Text style={layoutStyles.loanCloseMetaStrong}>{pendingInstallments}</Text>
+              </Text>
+            </View>
+            <Pressable
+              style={({ pressed }) => [layoutStyles.loanCloseBtn, pressed && payRowStyles.btnPressed]}
+              onPress={() =>
+                navigation.navigate('LoanClosing', {
+                  agreementId: agreement.id,
+                  borrowerName: agreement.borrower.name,
+                  outstandingAmount: remainingDisplay,
+                  pendingInstallments,
+                })
+              }
+            >
+              <Text style={layoutStyles.loanCloseBtnText}>Review and close loan</Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.white} />
+            </Pressable>
+          </View>
+        ) : null}
       </RefreshableScrollView>
 
       <InAppProofViewer
@@ -1536,78 +1558,7 @@ export function AgreementDetailScreen() {
       />
 
       <Modal
-        visible={revertModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={closeRevertModal}
-      >
-        <View style={revertModalStyles.root}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={closeRevertModal}
-            accessibilityLabel="Close revert dialog"
-          />
-          <View style={revertModalStyles.card}>
-            <View style={revertModalStyles.cardHeader}>
-              <View style={revertModalStyles.iconWrap}>
-                <Ionicons name="warning-outline" size={22} color={colors.danger} />
-              </View>
-              <Text style={revertModalStyles.title}>Revert this payment?</Text>
-            </View>
-            {latestReceived ? (
-              <Text style={revertModalStyles.body}>
-                This undoes “received” for{' '}
-                <Text style={revertModalStyles.bodyStrong}>{formatMoney(latestReceived.amount)}</Text> due{' '}
-                <Text style={revertModalStyles.bodyStrong}>{formatScheduleDate(latestReceived.dueDate)}</Text>.
-                The instalment will return to pending.
-              </Text>
-            ) : null}
-            <Text style={revertModalStyles.instruction}>
-              Type <Text style={revertModalStyles.phraseHint}>{REVERT_CONFIRM_PHRASE}</Text> to confirm.
-            </Text>
-            <TextInput
-              style={revertModalStyles.input}
-              value={revertConfirmInput}
-              onChangeText={setRevertConfirmInput}
-              placeholder={REVERT_CONFIRM_PHRASE}
-              placeholderTextColor={colors.mutedText}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="off"
-              keyboardType="default"
-            />
-            <View style={revertModalStyles.actions}>
-              <Pressable
-                onPress={closeRevertModal}
-                style={({ pressed }) => [revertModalStyles.btnSecondary, pressed && payRowStyles.btnPressed]}
-              >
-                <Text style={revertModalStyles.btnSecondaryText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={submitRevertFromModal}
-                disabled={!revertPhraseMatches}
-                style={({ pressed }) => [
-                  revertModalStyles.btnDanger,
-                  !revertPhraseMatches && revertModalStyles.btnDangerDisabled,
-                  pressed && revertPhraseMatches && payRowStyles.btnPressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    revertModalStyles.btnDangerText,
-                    !revertPhraseMatches && revertModalStyles.btnDangerTextDisabled,
-                  ]}
-                >
-                  Revert payment
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={loanFlagConfirmOpen}
+        visible={loanFlagConfirmOpen && !isLoanClosed}
         transparent
         animationType="fade"
         onRequestClose={() => !loanFlagBusy && setLoanFlagConfirmOpen(false)}
@@ -1823,6 +1774,7 @@ function makePayRowStyles(colors: AppColors) {
   },
   partialBadgeText: { fontSize: 11, fontWeight: '700', color: colors.warningText },
   detailMuted: { fontSize: 12, color: colors.mutedText, fontStyle: 'italic' },
+  closedLoanHint: { fontSize: 12, color: colors.mutedText, fontWeight: '600' },
   actionRow: { marginTop: 12, gap: 8 },
   btnProof: {
     flexDirection: 'row',
@@ -2065,20 +2017,6 @@ function makeAgreementDetailLayoutStyles(colors: AppColors) {
   },
   scheduleTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
   nextDueHint: { fontSize: 12, color: colors.mutedText, marginBottom: 8 },
-  revertBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(220,90,90,0.45)',
-    backgroundColor: colors.dangerSoft,
-  },
-  revertBtnText: { fontSize: 14, fontWeight: '700', color: colors.danger },
   scheduleScrollShell: {
     maxHeight: 440,
     marginTop: 4,
@@ -2113,6 +2051,7 @@ function makeAgreementDetailLayoutStyles(colors: AppColors) {
     borderColor: colors.border,
   },
   collateralName: { fontSize: 16, fontWeight: '800', color: colors.text },
+  collateralDescription: { marginTop: 6, fontSize: 12, color: colors.mutedText, lineHeight: 18 },
   collateralTag: {
     alignSelf: 'flex-start',
     marginTop: 6,
@@ -2126,6 +2065,31 @@ function makeAgreementDetailLayoutStyles(colors: AppColors) {
   collateralTagText: { fontSize: 11, fontWeight: '600', color: colors.mutedText },
   collateralAmount: { fontSize: 15, fontWeight: '800', color: colors.text, fontVariant: ['tabular-nums'] },
   collateralFoot: { fontSize: 11, color: colors.mutedText, marginTop: 10 },
+  collateralDocBtn: {
+    marginTop: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    backgroundColor: colors.primarySoft,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  collateralDocBtnText: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.primary },
+  collateralDocBtnCount: {
+    minWidth: 24,
+    textAlign: 'center',
+    borderRadius: 999,
+    overflow: 'hidden',
+    paddingVertical: 2,
+    paddingHorizontal: 8,
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.primary,
+    backgroundColor: colors.white,
+  },
   collateralPhotoTap: {
     width: '100%',
     height: 180,
@@ -2135,6 +2099,43 @@ function makeAgreementDetailLayoutStyles(colors: AppColors) {
     backgroundColor: colors.border,
   },
   collateralPhotoInner: { width: '100%', height: '100%' },
+  loanCloseCard: {
+    backgroundColor: colors.pistaSoft,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.pistaDeep,
+    gap: 10,
+  },
+  loanCloseHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  loanCloseIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.7)',
+    borderWidth: 1,
+    borderColor: colors.pistaDeep,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loanCloseTitle: { fontSize: 16, fontWeight: '800', color: colors.text },
+  loanCloseSub: { fontSize: 12, color: colors.mutedText, lineHeight: 18, marginTop: 2 },
+  loanCloseMetaRow: { gap: 2 },
+  loanCloseMeta: { fontSize: 12, color: colors.text },
+  loanCloseMetaStrong: { fontWeight: '800' },
+  loanCloseBtn: {
+    marginTop: 2,
+    backgroundColor: colors.pistaDeep,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  loanCloseBtnText: { fontSize: 14, fontWeight: '800', color: colors.white },
+  closedPillRow: { marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  closedPillHint: { fontSize: 12, color: colors.mutedText, fontWeight: '600' },
   });
 }
 

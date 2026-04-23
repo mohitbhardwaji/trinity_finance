@@ -9,7 +9,12 @@ import { useTheme } from '../../../theme';
 import { useAppDispatch, useAppSelector } from '../../../store/hooks';
 import { setAuthTokens } from '../../../store/agreementsSlice';
 import { getUpcomingPaymentsWithRefresh } from '../../../auth/api';
-import { mapUpcomingPaymentApiRow, type UpcomingPayRow } from '../../utils/lenderHomeLists';
+import {
+  lenderAgreementsForCurrentUser,
+  makeBorrowerNameResolverFromAgreements,
+  mapUpcomingPaymentApiRow,
+  type UpcomingPayRow,
+} from '../../utils/lenderHomeLists';
 import { useErrorToast } from '../../../components/ErrorToastProvider';
 import { buildAppRefreshControl } from '../../../components/AppRefreshControl';
 import { RefreshableFlatList } from '../../../components/RefreshableScrollView';
@@ -21,7 +26,12 @@ export function LenderHomeSeeAllUpcomingScreen() {
   const styles = useMemo(() => makeLenderHomeSeeAllUpcomingStyles(colors), [colors]);
   const navigation = useNavigation();
   const dispatch = useAppDispatch();
-  const { auth } = useAppSelector(s => s);
+  const { auth, agreements, currentUserId } = useAppSelector(s => s);
+  const resolveBorrower = useMemo(
+    () =>
+      makeBorrowerNameResolverFromAgreements(lenderAgreementsForCurrentUser(agreements, currentUserId)),
+    [agreements, currentUserId],
+  );
   const { showErrorToast } = useErrorToast();
   const parentNav = () => navigation.getParent() as { navigate: (n: string, p?: object) => void } | undefined;
 
@@ -51,12 +61,14 @@ export function LenderHomeSeeAllUpcomingScreen() {
           refreshToken: result.session.refreshToken,
         }),
       );
-      const mapped = result.data.map(mapUpcomingPaymentApiRow);
+      const mapped = result.data.map(r =>
+        mapUpcomingPaymentApiRow(r, { resolveBorrowerByLoanId: resolveBorrower }),
+      );
       setRows(prev => (mode === 'append' ? [...prev, ...mapped] : mapped));
       setHasNext(Boolean(result.pagination?.has_next));
       setPage(pageNum);
     },
-    [auth.accessToken, auth.refreshToken, dispatch],
+    [auth.accessToken, auth.refreshToken, dispatch, resolveBorrower],
   );
 
   useEffect(() => {
@@ -82,7 +94,9 @@ export function LenderHomeSeeAllUpcomingScreen() {
             refreshToken: result.session.refreshToken,
           }),
         );
-        setRows(result.data.map(mapUpcomingPaymentApiRow));
+        setRows(
+          result.data.map(r => mapUpcomingPaymentApiRow(r, { resolveBorrowerByLoanId: resolveBorrower })),
+        );
         setHasNext(Boolean(result.pagination?.has_next));
         setPage(1);
       } catch (e) {
@@ -98,7 +112,7 @@ export function LenderHomeSeeAllUpcomingScreen() {
     return () => {
       mounted = false;
     };
-  }, [auth.accessToken, auth.refreshToken, dispatch, showErrorToast]);
+  }, [auth.accessToken, auth.refreshToken, dispatch, resolveBorrower, showErrorToast]);
 
   const onRefresh = useCallback(async () => {
     if (!auth.accessToken || !auth.refreshToken) return;
