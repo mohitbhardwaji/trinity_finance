@@ -23,4 +23,10 @@ export type AgreementFlowParamList = {
         loanTypeFormKey?: string;
       }
     | undefined;
+  CreateAgreementSuccess:
+    | {
+        title?: string;
+        message?: string;
+      }
+    | undefined;
 };

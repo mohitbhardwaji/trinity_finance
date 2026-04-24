@@ -20,7 +20,7 @@ import { useTheme } from '../../theme';
 import { getUser, sendOtp, verifyOtp } from '../api';
 import { useErrorToast } from '../../components/ErrorToastProvider';
 
-const LOGO = require('../../assets/logo.png');
+const LOGO = require('../../assets/RClogo.webp');
 
 function toPersona(role: 'lender' | 'borrower'): 'Lender' | 'Borrower' {
   return role === 'lender' ? 'Lender' : 'Borrower';

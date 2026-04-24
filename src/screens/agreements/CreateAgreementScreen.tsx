@@ -1547,7 +1547,10 @@ export function CreateAgreementScreen() {
           }),
         );
         showSuccessToast('Submitted successfully');
-        navigation.navigate('AgreementsList');
+        navigation.replace('CreateAgreementSuccess', {
+          title: 'Agreement created',
+          message: 'Your agreement has been submitted successfully.',
+        });
       } else {
         const body = buildCreateLoanBodyFromFormSpec(values, spec);
         const nextSession = await createLoanWithRefresh({ accessToken, refreshToken }, body, spec.endpoint);
@@ -1558,7 +1561,10 @@ export function CreateAgreementScreen() {
           }),
         );
         showSuccessToast('Agreement saved successfully');
-        navigation.navigate('AgreementsList');
+        navigation.replace('CreateAgreementSuccess', {
+          title: 'Agreement created',
+          message: 'Your agreement has been saved successfully.',
+        });
       }
     } catch (e) {
       showErrorToast(

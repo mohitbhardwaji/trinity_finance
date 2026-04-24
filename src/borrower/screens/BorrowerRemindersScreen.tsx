@@ -21,7 +21,7 @@ import { isScrollNearBottom } from '../../utils/scrollPagination';
 import type { AppColors } from '../../theme/colors';
 import { useSharedStyles, useTheme } from '../../theme';
 import { formatInr } from '../../utils/currency';
-import type { Agreement, BorrowerReminderNotice } from '../../types';
+import type { BorrowerReminderNotice } from '../../types';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -41,12 +41,6 @@ function parseLocalDay(iso: string): Date {
   }
   const [y, m, day] = parts;
   return startOfDay(new Date(y, m - 1, day));
-}
-
-function formatDueLabel(iso: string): string {
-  const d = parseLocalDay(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `${WEEKDAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}, ${d.getFullYear()}`;
 }
 
 function formatDueShort(iso: string): string {
@@ -144,19 +138,15 @@ function BorrowerInstalmentCard({
   styles,
   colors,
   row,
-  waTapCount,
   inboxHints,
   onOpenAgreement,
-  onMessageLender,
   onCallLender,
 }: {
   styles: BorrowerRemindersStyles;
   colors: AppColors;
   row: InstalmentRow;
-  waTapCount: number;
   inboxHints: number;
   onOpenAgreement: () => void;
-  onMessageLender: () => void;
   onCallLender: () => void;
 }) {
   const subtitle = `${row.lenderName} · ${maskPhone(row.lenderPhone)}`;
@@ -220,21 +210,6 @@ function BorrowerInstalmentCard({
           </View>
         </View>
 
-        <Pressable
-          onPress={onMessageLender}
-          style={({ pressed }) => [styles.ctaOuter, pressed && styles.ctaOuterPressed]}
-          accessibilityRole="button"
-          accessibilityLabel="Message lender on WhatsApp"
-        >
-          <View style={styles.ctaAccent} />
-          <View style={styles.ctaInner}>
-            <Text style={styles.ctaText}>Message lender on WhatsApp</Text>
-            <View style={styles.ctaIconCircle}>
-              <Ionicons name="arrow-forward" size={16} color={colors.purple} />
-            </View>
-          </View>
-        </Pressable>
-
         <View style={styles.linkRow}>
           <Pressable onPress={onOpenAgreement} hitSlop={8} accessibilityRole="button">
             <Text style={styles.linkText}>View agreement</Text>
@@ -244,11 +219,6 @@ function BorrowerInstalmentCard({
             <Text style={styles.linkText}>Call lender</Text>
           </Pressable>
         </View>
-        {waTapCount > 0 ? (
-          <Text style={styles.sessionHint}>
-            {waTapCount} WhatsApp open{waTapCount === 1 ? '' : 's'} this session
-          </Text>
-        ) : null}
       </View>
     </View>
   );
@@ -258,19 +228,14 @@ function LenderNoticeCard({
   styles,
   colors,
   notice,
-  lenderPhone,
   onOpenAgreement,
-  onWhatsApp,
 }: {
   styles: BorrowerRemindersStyles;
   colors: AppColors;
   notice: BorrowerReminderNotice;
-  lenderPhone: string;
   onOpenAgreement: () => void;
-  onWhatsApp: () => void;
 }) {
   const isWa = notice.channel === 'WhatsApp';
-  const phoneOk = digitsOnly(lenderPhone).length >= 10;
 
   return (
     <View style={styles.cardWrap}>
@@ -313,23 +278,6 @@ function LenderNoticeCard({
 
         <Text style={styles.noticeBody}>{notice.body}</Text>
 
-        {isWa && phoneOk ? (
-          <Pressable
-            onPress={onWhatsApp}
-            style={({ pressed }) => [styles.ctaOuter, pressed && styles.ctaOuterPressed]}
-            accessibilityRole="button"
-            accessibilityLabel="Reply on WhatsApp"
-          >
-            <View style={styles.ctaAccent} />
-            <View style={styles.ctaInner}>
-              <Text style={styles.ctaText}>Reply on WhatsApp</Text>
-              <View style={styles.ctaIconCircle}>
-                <Ionicons name="arrow-forward" size={16} color={colors.purple} />
-              </View>
-            </View>
-          </Pressable>
-        ) : null}
-
         <View style={styles.linkRow}>
           <Pressable onPress={onOpenAgreement} hitSlop={8} accessibilityRole="button">
             <Text style={styles.linkText}>View agreement</Text>
@@ -347,9 +295,8 @@ export function BorrowerRemindersScreen() {
   const navigation = useNavigation();
   const dispatch = useAppDispatch();
   const { accessToken, refreshToken } = useAppSelector(s => s.auth);
-  const { agreements, currentUserId, borrowerReminderNotices } = useAppSelector(s => s);
+  const { currentUserId, borrowerReminderNotices } = useAppSelector(s => s);
   const { showErrorToast } = useErrorToast();
-  const [waCounts, setWaCounts] = useState<Record<string, number>>({});
   const [overdueRows, setOverdueRows] = useState<InstalmentRow[]>([]);
   const [upcomingRows, setUpcomingRows] = useState<InstalmentRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -357,12 +304,6 @@ export function BorrowerRemindersScreen() {
   const [remindersPage, setRemindersPage] = useState(1);
   const [remindersHasMore, setRemindersHasMore] = useState(false);
   const [loadingMoreReminders, setLoadingMoreReminders] = useState(false);
-
-  const agreementById = useMemo(() => {
-    const m = new Map<string, Agreement>();
-    agreements.forEach(a => m.set(a.id, a));
-    return m;
-  }, [agreements]);
 
   const readRemindersHasMore = useCallback(
     (page: number, totalPages: number, limit: number, overdueCount: number, upcomingCount: number) => {
@@ -477,21 +418,6 @@ export function BorrowerRemindersScreen() {
     [lenderNotices],
   );
 
-  const handleMessageLender = useCallback((row: InstalmentRow) => {
-    const key = rowKey(row);
-    setWaCounts(prev => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
-    const phone = digitsOnly(row.lenderPhone);
-    const first = row.lenderName.split(/\s+/)[0] ?? 'there';
-    const dueLine =
-      row.amount > 0
-        ? `my instalment of ${formatInr(row.amount)} is due on ${formatDueLabel(row.dueDate)}`
-        : `my instalment due on ${formatDueLabel(row.dueDate)}`;
-    const msg = encodeURIComponent(`Hi ${first}, about ${row.agreementTitle}: ${dueLine}. Sharing an update.`);
-    if (phone.length >= 10) {
-      void Linking.openURL(`https://wa.me/${phone}?text=${msg}`).catch(() => {});
-    }
-  }, []);
-
   const handleCallLender = useCallback((row: InstalmentRow) => {
     const raw = row.lenderPhone.replace(/\s/g, '');
     void Linking.openURL(`tel:${raw}`).catch(() => {});
@@ -503,20 +429,6 @@ export function BorrowerRemindersScreen() {
       params: { agreementId },
     });
   };
-
-  const replyNoticeWhatsApp = useCallback(
-    (notice: BorrowerReminderNotice) => {
-      const a = agreementById.get(notice.agreementId);
-      const phone = digitsOnly(a?.lender.phone ?? '');
-      const msg = encodeURIComponent(
-        `Hi ${notice.lenderName.split(/\s+/)[0] ?? ''}, regarding ${notice.agreementTitle}: ${notice.body}`,
-      );
-      if (phone.length >= 10) {
-        void Linking.openURL(`https://wa.me/${phone}?text=${msg}`).catch(() => {});
-      }
-    },
-    [agreementById],
-  );
 
   return (
     <SafeAreaView style={sharedStyles.screen} edges={['bottom', 'left', 'right']}>
@@ -556,10 +468,8 @@ export function BorrowerRemindersScreen() {
               styles={styles}
               colors={colors}
               row={row}
-              waTapCount={waCounts[rowKey(row)] ?? 0}
               inboxHints={inboxCountForRow(row.agreementId, row.paymentId)}
               onOpenAgreement={() => openAgreement(row.agreementId)}
-              onMessageLender={() => handleMessageLender(row)}
               onCallLender={() => handleCallLender(row)}
             />
           ))
@@ -577,10 +487,8 @@ export function BorrowerRemindersScreen() {
               styles={styles}
               colors={colors}
               row={row}
-              waTapCount={waCounts[rowKey(row)] ?? 0}
               inboxHints={inboxCountForRow(row.agreementId, row.paymentId)}
               onOpenAgreement={() => openAgreement(row.agreementId)}
-              onMessageLender={() => handleMessageLender(row)}
               onCallLender={() => handleCallLender(row)}
             />
           ))
@@ -598,9 +506,7 @@ export function BorrowerRemindersScreen() {
               styles={styles}
               colors={colors}
               notice={notice}
-              lenderPhone={agreementById.get(notice.agreementId)?.lender.phone ?? ''}
               onOpenAgreement={() => openAgreement(notice.agreementId)}
-              onWhatsApp={() => replyNoticeWhatsApp(notice)}
             />
           ))
         )}
@@ -766,65 +672,6 @@ function makeBorrowerRemindersStyles(colors: AppColors) {
     fontSize: 13,
     color: colors.mutedText,
     lineHeight: 19,
-  },
-  sessionHint: {
-    marginTop: 8,
-    fontSize: 11,
-    color: colors.mutedText,
-    textAlign: 'center',
-  },
-  ctaOuter: {
-    marginTop: 16,
-    borderRadius: 999,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    backgroundColor: '#EDE9FE',
-    borderWidth: 1,
-    borderColor: 'rgba(124, 58, 237, 0.22)',
-    ...Platform.select({
-      ios: {
-        shadowColor: colors.purple,
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.12,
-        shadowRadius: 6,
-      },
-      android: { elevation: 2 },
-      default: {},
-    }),
-  },
-  ctaOuterPressed: {
-    opacity: 0.94,
-    transform: [{ scale: 0.99 }],
-  },
-  ctaAccent: {
-    width: 6,
-    backgroundColor: colors.purple,
-  },
-  ctaInner: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    paddingRight: 14,
-  },
-  ctaText: {
-    color: colors.purple,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  ctaIconCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(124, 58, 237, 0.2)',
   },
   linkRow: {
     flexDirection: 'row',

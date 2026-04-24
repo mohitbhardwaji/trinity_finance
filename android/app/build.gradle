@@ -77,13 +77,16 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.trinity_finance"
+    namespace "com.raghav_capital"
     defaultConfig {
-        applicationId "com.trinity_finance"
+        applicationId "com.raghav_capital"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0"
+        versionName "1.0.0"
+        // Keep in sync with src/supabase/client.ts (public anon key; used for app_config only).
+        buildConfigField "String", "SUPABASE_URL", "\"https://aouffzpbeorhiadzhimc.supabase.co\""
+        buildConfigField "String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFvdWZmenBiZW9yaGlhZHpoaW1jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU2NjYzNjgsImV4cCI6MjA5MTI0MjM2OH0.cmGhkcE0K_SqaDhx9HZDRnsJAw5RTaw15WW7JcPQLMw\""
     }
     signingConfigs {
         debug {
@@ -110,6 +113,7 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
@@ -122,11 +126,15 @@ dependencies {
 apply from: file("../../node_modules/react-native-vector-icons/fonts.gradle")
 
 // Firebase / FCM / OneSignal: add android/app/google-services.json from Firebase Console
-// (Project settings → Your apps → Android package com.trinity_finance). Without it, the Google Services
+// (Project settings → Your apps → Android package com.raghav_capital). Without it, the Google Services
 // plugin is skipped so release builds still succeed; push may not register until the file is present.
 def googleServicesJson = file("google-services.json")
 if (googleServicesJson.exists()) {
     apply plugin: "com.google.gms.google-services"
 } else {
-    logger.lifecycle("[trinity_finance] google-services.json missing — skipping com.google.gms.google-services (add android/app/google-services.json for FCM).")
+    logger.warn(
+        "[raghav_capital] android/app/google-services.json is MISSING — FCM is not configured. " +
+        "OneSignal Android cannot subscribe users without Firebase + FCM. " +
+        "Add the file from Firebase Console (Android app package: com.raghav_capital), then in OneSignal: Settings → Platforms → Google Android (FCM)."
+    )
 }

@@ -3,7 +3,7 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-nativ
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CommonActions, RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Ionicons from 'react-native-vector-icons/Ionicons';
+import LottieView from 'lottie-react-native';
 import type { BorrowerPayStackParamList } from '../../navigation/types';
 import { useSharedStyles, useTheme } from '../../../theme';
 
@@ -23,10 +23,8 @@ export function BorrowerPaySuccessScreen() {
       StyleSheet.create({
         root: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 28, gap: 20 },
         iconWrap: {
-          width: 100,
-          height: 100,
-          borderRadius: 50,
-          backgroundColor: colors.successSoft,
+          width: 180,
+          height: 180,
           alignItems: 'center',
           justifyContent: 'center',
         },
@@ -86,7 +84,7 @@ export function BorrowerPaySuccessScreen() {
   return (
     <SafeAreaView style={[sharedStyles.screen, styles.root]} edges={['bottom', 'left', 'right', 'top']}>
       <Animated.View style={[styles.iconWrap, { opacity, transform: [{ scale }] }]}>
-        <Ionicons name="checkmark-circle" size={56} color={colors.successDeep} />
+        <LottieView source={require('../../../assets/lottie/moneyTransfer.json')} autoPlay loop style={styles.iconWrap} />
       </Animated.View>
       <Text style={styles.title}>Payment sent</Text>
       <Text style={styles.sub}>
