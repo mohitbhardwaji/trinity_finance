@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import type { AppColors } from '../../theme/colors';
@@ -37,6 +39,7 @@ type OnboardingDetailsStyles = ReturnType<typeof makeOnboardingDetailsStyles>;
 
 export function OnboardingDetailsScreen() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => makeOnboardingDetailsStyles(colors), [colors]);
   const dispatch = useAppDispatch();
   const { accessToken, refreshToken, persona } = useAppSelector(s => s.auth);
@@ -206,12 +209,21 @@ export function OnboardingDetailsScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
-      <RefreshableScrollView
-        style={styles.safe}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={buildAppRefreshControl({ colors, refreshing, onRefresh })}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? Math.max(insets.top, 12) + 8 : 0}
       >
+        <RefreshableScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(28, insets.bottom + 24) },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          refreshControl={buildAppRefreshControl({ colors, refreshing, onRefresh })}
+        >
         <View style={[styles.orb, styles.orbTop]} />
         <View style={[styles.orb, styles.orbBottom]} />
 
@@ -315,21 +327,27 @@ export function OnboardingDetailsScreen() {
             )}
           </Pressable>
         </View>
-      </RefreshableScrollView>
+        </RefreshableScrollView>
+      </KeyboardAvoidingView>
 
       <Modal visible={pickerType !== null} animationType="slide" transparent onRequestClose={() => setPickerType(null)}>
-        <View style={styles.modalRoot}>
-          <Pressable style={styles.modalBackdrop} onPress={() => setPickerType(null)} />
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{pickerType === 'state' ? 'Select state' : 'Select city'}</Text>
-            <TextInput
-              value={pickerQuery}
-              onChangeText={setPickerQuery}
-              style={styles.searchInput}
-              placeholder={`Search ${pickerType === 'state' ? 'state' : 'city'}`}
-              placeholderTextColor={colors.mutedText}
-            />
-            <ScrollView style={styles.modalList}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 24 : 0}
+        >
+          <View style={styles.modalRoot}>
+            <Pressable style={styles.modalBackdrop} onPress={() => setPickerType(null)} />
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>{pickerType === 'state' ? 'Select state' : 'Select city'}</Text>
+              <TextInput
+                value={pickerQuery}
+                onChangeText={setPickerQuery}
+                style={styles.searchInput}
+                placeholder={`Search ${pickerType === 'state' ? 'state' : 'city'}`}
+                placeholderTextColor={colors.mutedText}
+              />
+              <ScrollView style={styles.modalList} keyboardShouldPersistTaps="handled">
               {visiblePickerOptions.map(option => (
                 <Pressable
                   key={option}
@@ -350,9 +368,10 @@ export function OnboardingDetailsScreen() {
               {visiblePickerOptions.length === 0 ? (
                 <Text style={styles.noOptionsText}>No options found.</Text>
               ) : null}
-            </ScrollView>
+              </ScrollView>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

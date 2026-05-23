@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -84,6 +85,18 @@ type FieldValidationDef = {
 
 type UploadPickerMode = 'gallery' | 'documents' | 'both';
 
+/** Form JSON `calculateYMD`: how the duration field maps start → end (default Days). */
+type CalculateYMDUnit = 'Days' | 'Months' | 'Years';
+
+function normalizeCalculateYMD(raw: unknown): CalculateYMDUnit {
+  const s = String(raw ?? 'Days')
+    .trim()
+    .toLowerCase();
+  if (s === 'month' || s === 'months') return 'Months';
+  if (s === 'year' || s === 'years') return 'Years';
+  return 'Days';
+}
+
 type FieldDef = {
   key: string;
   label: string;
@@ -93,8 +106,10 @@ type FieldDef = {
   readonly?: boolean;
   display_only?: boolean;
   default?: string | number | boolean;
-  /** `date_range` end picker: show days-from-start input and map end date = start + N calendar days. */
+  /** `date_range` end picker: show duration-from-start input and map end date from start + N. */
   calculateDays?: boolean;
+  /** When `calculateDays` is true: `"Days" | "Months" | "Years"` (or snake_case `calculate_ymd`). */
+  calculateYMD?: CalculateYMDUnit;
   options?: { label: string; value: string }[];
   /** When set in form JSON, selecting a borrower copies that attribute into this field. */
   populate_from_borrower?: BorrowerPopulateSlot;
@@ -128,7 +143,13 @@ type BorrowerOption = {
 
 type DatePickerContext =
   | { mode: 'single'; fieldKey: string }
-  | { mode: 'range'; fieldKey: string; part: 'start' | 'end'; calculateDays?: boolean };
+  | {
+      mode: 'range';
+      fieldKey: string;
+      part: 'start' | 'end';
+      calculateDays?: boolean;
+      calculateYMD?: CalculateYMDUnit;
+    };
 
 /** Internal form value when `require_borrower_consent` is on; map to API via submit.field_key_map. */
 const BORROWER_CONSENT_ATTACHMENT_KEY = 'borrower_consent_attachment_url';
@@ -408,6 +429,8 @@ function coerceFormSections(config: unknown): SectionDef[] {
             default?: unknown;
             calculateDays?: unknown;
             calculate_days?: unknown;
+            calculateYMD?: unknown;
+            calculate_ymd?: unknown;
             options?: unknown;
             populate_from_borrower?: unknown;
             validation?: unknown;
@@ -430,6 +453,9 @@ function coerceFormSections(config: unknown): SectionDef[] {
             (calculateDaysRaw === true ||
               String(calculateDaysRaw).toLowerCase() === 'true' ||
               calculateDaysRaw === 1);
+          const calculateYMD = calculateDays
+            ? normalizeCalculateYMD(f.calculateYMD ?? f.calculate_ymd)
+            : undefined;
           const options = Array.isArray(f.options)
             ? (f.options as Array<{ label?: unknown; value?: unknown }>)
                 .map(opt => ({
@@ -447,7 +473,7 @@ function coerceFormSections(config: unknown): SectionDef[] {
             readonly: Boolean(f.readonly),
             display_only: Boolean(f.display_only),
             default: f.default as string | number | boolean | undefined,
-            ...(calculateDays ? { calculateDays: true } : {}),
+            ...(calculateDays ? { calculateDays: true, calculateYMD } : {}),
             options,
             ...(populate_from_borrower ? { populate_from_borrower } : {}),
             ...(validation ? { validation } : {}),
@@ -569,6 +595,112 @@ function endDateAfterCalendarDays(startYmd: string, days: number): Date | null {
   const d = new Date(s.getFullYear(), s.getMonth(), s.getDate());
   d.setDate(d.getDate() + Math.floor(days));
   return d;
+}
+
+/** End date = start + N calendar months (same day-of-month when possible). */
+function endDateAfterCalendarMonths(startYmd: string, months: number): Date | null {
+  if (!Number.isFinite(months) || months < 0) return null;
+  const s = parseYmd(startYmd);
+  if (!s) return null;
+  return safeDate(s.getFullYear(), s.getMonth() + Math.floor(months), s.getDate());
+}
+
+/** End date = start + N calendar years (anniversary). */
+function endDateAfterCalendarYears(startYmd: string, years: number): Date | null {
+  if (!Number.isFinite(years) || years < 0) return null;
+  const s = parseYmd(startYmd);
+  if (!s) return null;
+  return safeDate(s.getFullYear() + Math.floor(years), s.getMonth(), s.getDate());
+}
+
+function endDateAfterDuration(startYmd: string, amount: number, unit: CalculateYMDUnit): Date | null {
+  switch (unit) {
+    case 'Months':
+      return endDateAfterCalendarMonths(startYmd, amount);
+    case 'Years':
+      return endDateAfterCalendarYears(startYmd, amount);
+    default:
+      return endDateAfterCalendarDays(startYmd, amount);
+  }
+}
+
+function calendarMonthsFromStartToEnd(startYmd: string, endYmd: string): number | null {
+  const s = parseYmd(startYmd);
+  const e = parseYmd(endYmd);
+  if (!s || !e) return null;
+  const startUtc = Date.UTC(s.getFullYear(), s.getMonth(), s.getDate());
+  const endUtc = Date.UTC(e.getFullYear(), e.getMonth(), e.getDate());
+  if (endUtc < startUtc) return null;
+  let months = (e.getFullYear() - s.getFullYear()) * 12 + (e.getMonth() - s.getMonth());
+  if (e.getDate() < s.getDate()) months -= 1;
+  return Math.max(0, months);
+}
+
+function calendarYearsFromStartToEnd(startYmd: string, endYmd: string): number | null {
+  const s = parseYmd(startYmd);
+  const e = parseYmd(endYmd);
+  if (!s || !e) return null;
+  const endBeforeStart =
+    e.getFullYear() < s.getFullYear() ||
+    (e.getFullYear() === s.getFullYear() && e.getMonth() < s.getMonth()) ||
+    (e.getFullYear() === s.getFullYear() &&
+      e.getMonth() === s.getMonth() &&
+      e.getDate() < s.getDate());
+  if (endBeforeStart) return null;
+  let years = e.getFullYear() - s.getFullYear();
+  if (e.getMonth() < s.getMonth() || (e.getMonth() === s.getMonth() && e.getDate() < s.getDate())) {
+    years -= 1;
+  }
+  return Math.max(0, years);
+}
+
+function durationFromStartToEnd(
+  startYmd: string,
+  endYmd: string,
+  unit: CalculateYMDUnit,
+): number | null {
+  switch (unit) {
+    case 'Months':
+      return calendarMonthsFromStartToEnd(startYmd, endYmd);
+    case 'Years':
+      return calendarYearsFromStartToEnd(startYmd, endYmd);
+    default:
+      return calendarDaysFromStartToEnd(startYmd, endYmd);
+  }
+}
+
+function rangeDurationLabels(unit: CalculateYMDUnit): {
+  title: string;
+  hint: string;
+  placeholder: string;
+  emptyToast: string;
+} {
+  switch (unit) {
+    case 'Months':
+      return {
+        title: 'Months from start date',
+        hint:
+          'Enter calendar months after the start date. The end date updates after you pause typing, or tap Calculate.',
+        placeholder: 'e.g. 3',
+        emptyToast: 'Enter the number of months',
+      };
+    case 'Years':
+      return {
+        title: 'Years from start date',
+        hint:
+          'Enter full calendar years after the start date. The end date updates after you pause typing, or tap Calculate.',
+        placeholder: 'e.g. 2',
+        emptyToast: 'Enter the number of years',
+      };
+    default:
+      return {
+        title: 'Days from start date',
+        hint:
+          'Enter calendar days after the start date. The end date updates after you pause typing, or tap Calculate.',
+        placeholder: 'e.g. 20',
+        emptyToast: 'Enter the number of days',
+      };
+  }
 }
 
 function computeLoanDurationDays(startYmd: string, endYmd: string, timelineMonths: number): number {
@@ -1012,14 +1144,17 @@ export function CreateAgreementScreen() {
   const datePickerTargetRef = useRef<DatePickerContext | null>(null);
   const rangeDaysFromStartRef = useRef('');
 
-  const applyRangeEndFromDaysInput = useCallback((rawDays: string, startYmd: string) => {
-    const trimmed = rawDays.trim();
-    if (!trimmed) return;
-    const n = Number.parseInt(trimmed, 10);
-    if (!Number.isFinite(n) || n < 0) return;
-    const next = endDateAfterCalendarDays(startYmd, n);
-    if (next) setDatePickerValue(next);
-  }, []);
+  const applyRangeEndFromDurationInput = useCallback(
+    (rawAmount: string, startYmd: string, unit: CalculateYMDUnit) => {
+      const trimmed = rawAmount.trim();
+      if (!trimmed) return;
+      const n = Number.parseInt(trimmed, 10);
+      if (!Number.isFinite(n) || n < 0) return;
+      const next = endDateAfterDuration(startYmd, n, unit);
+      if (next) setDatePickerValue(next);
+    },
+    [],
+  );
 
   const scheduleAutoApplyRangeDays = useCallback(
     (digits: string) => {
@@ -1042,10 +1177,11 @@ export function CreateAgreementScreen() {
         }
         const startYmd = String(valuesRef.current[`${target.fieldKey}_start`] ?? '').trim();
         if (!startYmd) return;
-        applyRangeEndFromDaysInput(digits, startYmd);
+        const unit = target.calculateYMD ?? 'Days';
+        applyRangeEndFromDurationInput(digits, startYmd, unit);
       }, 450);
     },
-    [applyRangeEndFromDaysInput],
+    [applyRangeEndFromDurationInput],
   );
 
   const onDateWheelChange = useCallback((updater: (prev: Date) => Date) => {
@@ -1112,26 +1248,28 @@ export function CreateAgreementScreen() {
   datePickerTargetRef.current = datePickerTarget;
   rangeDaysFromStartRef.current = rangeDaysFromStart;
 
-  const calculateEndDateFromDays = () => {
+  const calculateEndDateFromDuration = () => {
     const target = datePickerTargetRef.current;
     if (!target || target.mode !== 'range' || target.part !== 'end' || !target.calculateDays) {
       return;
     }
+    const unit = target.calculateYMD ?? 'Days';
+    const labels = rangeDurationLabels(unit);
     const startYmd = String(valuesRef.current[`${target.fieldKey}_start`] ?? '').trim();
     if (!startYmd) {
       showErrorToast('Select a start date first');
       return;
     }
-    const days = rangeDaysFromStartRef.current.trim();
-    if (!days) {
-      showErrorToast('Enter the number of days');
+    const amount = rangeDaysFromStartRef.current.trim();
+    if (!amount) {
+      showErrorToast(labels.emptyToast);
       return;
     }
     if (rangeDaysDebounceRef.current) {
       clearTimeout(rangeDaysDebounceRef.current);
       rangeDaysDebounceRef.current = null;
     }
-    applyRangeEndFromDaysInput(days, startYmd);
+    applyRangeEndFromDurationInput(amount, startYmd, unit);
   };
 
   useEffect(() => {
@@ -1588,8 +1726,9 @@ export function CreateAgreementScreen() {
     ) {
       const start = String(rangeStartYmd).trim();
       const endYmd = parsed ? formatYmd(parsed) : '';
+      const unit = target.calculateYMD ?? 'Days';
       if (parsed && endYmd) {
-        const diff = calendarDaysFromStartToEnd(start, endYmd);
+        const diff = durationFromStartToEnd(start, endYmd, unit);
         setRangeDaysFromStart(diff != null && diff >= 0 ? String(diff) : '');
       } else {
         setRangeDaysFromStart('');
@@ -1608,7 +1747,8 @@ export function CreateAgreementScreen() {
     if (rangeDaysInputFocusedRef.current) return;
     const startYmd = String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim();
     if (!startYmd) return;
-    const diff = calendarDaysFromStartToEnd(startYmd, formatYmd(datePickerValue));
+    const unit = datePickerTarget.calculateYMD ?? 'Days';
+    const diff = durationFromStartToEnd(startYmd, formatYmd(datePickerValue), unit);
     if (diff != null && diff >= 0) {
       setRangeDaysFromStart(String(diff));
     }
@@ -1624,11 +1764,12 @@ export function CreateAgreementScreen() {
     ) {
       const startYmd = String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim();
       const trimmed = rangeDaysFromStart.trim();
+      const unit = datePickerTarget.calculateYMD ?? 'Days';
       if (startYmd && trimmed) {
         const n = Number.parseInt(trimmed, 10);
         if (Number.isFinite(n) && n >= 0) {
-          const fromDays = endDateAfterCalendarDays(startYmd, n);
-          if (fromDays) picked = fromDays;
+          const fromDur = endDateAfterDuration(startYmd, n, unit);
+          if (fromDur) picked = fromDur;
         }
       }
     }
@@ -2006,6 +2147,7 @@ export function CreateAgreementScreen() {
                     fieldKey: field.key,
                     part: 'end',
                     calculateDays: field.calculateDays === true,
+                    calculateYMD: field.calculateYMD ?? 'Days',
                   },
                   String(values[`${field.key}_end`] || ''),
                   String(values[`${field.key}_start`] || ''),
@@ -2073,11 +2215,18 @@ export function CreateAgreementScreen() {
 
   return (
     <SafeAreaView style={sharedStyles.screen} edges={['bottom', 'left', 'right']}>
-      <RefreshableScrollView
-        style={sharedStyles.screen}
-        contentContainerStyle={[sharedStyles.listContent, styles.content]}
-        refreshControl={buildAppRefreshControl({ colors, refreshing, onRefresh })}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
       >
+        <RefreshableScrollView
+          style={sharedStyles.screen}
+          contentContainerStyle={[sharedStyles.listContent, styles.content]}
+          refreshControl={buildAppRefreshControl({ colors, refreshing, onRefresh })}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
         <View
           style={[
             styles.loanTypeBanner,
@@ -2166,9 +2315,15 @@ export function CreateAgreementScreen() {
             <Text style={sharedStyles.primaryButtonText}>{submitLabel}</Text>
           )}
         </Pressable>
-      </RefreshableScrollView>
+        </RefreshableScrollView>
+      </KeyboardAvoidingView>
 
       <Modal visible={borrowerPickerOpen} animationType="slide" transparent onRequestClose={() => setBorrowerPickerOpen(false)}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
+        >
         <View style={styles.modalRoot}>
           <Pressable style={styles.modalBackdrop} onPress={() => setBorrowerPickerOpen(false)} />
           <View style={styles.modalCard}>
@@ -2234,9 +2389,15 @@ export function CreateAgreementScreen() {
             />
           </View>
         </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={datePickerOpen} animationType="slide" transparent onRequestClose={() => setDatePickerOpen(false)}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 40 : 0}
+        >
         <View style={styles.modalRoot}>
           <Pressable style={styles.modalBackdrop} onPress={() => setDatePickerOpen(false)} />
           <View style={styles.modalCard}>
@@ -2245,11 +2406,12 @@ export function CreateAgreementScreen() {
             datePickerTarget.part === 'end' &&
             datePickerTarget.calculateDays ? (
               <View style={styles.dateRangeDaysBlock}>
-                <Text style={styles.dateRangeDaysLabel}>Days from start date</Text>
+                <Text style={styles.dateRangeDaysLabel}>
+                  {rangeDurationLabels(datePickerTarget.calculateYMD ?? 'Days').title}
+                </Text>
                 <Text style={styles.dateRangeDaysHint}>
-                  Enter calendar days after the start date (e.g. 20 → start + 20 days). The end date updates
-                  automatically after you pause typing, or tap Calculate. You can still fine-tune with the controls
-                  below.
+                  {rangeDurationLabels(datePickerTarget.calculateYMD ?? 'Days').hint} You can still fine-tune with
+                  the controls below.
                 </Text>
                 <View style={styles.dateRangeDaysInputRow}>
                   <TextInput
@@ -2265,16 +2427,19 @@ export function CreateAgreementScreen() {
                     onBlur={() => {
                       rangeDaysInputFocusedRef.current = false;
                       const startYmd = String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim();
-                      if (startYmd) applyRangeEndFromDaysInput(rangeDaysFromStartRef.current, startYmd);
+                      const unit = datePickerTarget.calculateYMD ?? 'Days';
+                      if (startYmd) {
+                        applyRangeEndFromDurationInput(rangeDaysFromStartRef.current, startYmd, unit);
+                      }
                     }}
-                    placeholder="e.g. 20"
+                    placeholder={rangeDurationLabels(datePickerTarget.calculateYMD ?? 'Days').placeholder}
                     placeholderTextColor={colors.mutedText}
                     keyboardType="number-pad"
                     style={styles.dateRangeDaysInput}
                   />
                   <Pressable
                     style={({ pressed }) => [styles.dateRangeDaysCalcBtn, pressed && { opacity: 0.9 }]}
-                    onPress={calculateEndDateFromDays}
+                    onPress={calculateEndDateFromDuration}
                   >
                     <Text style={styles.dateRangeDaysCalcBtnText}>Calculate</Text>
                   </Pressable>
@@ -2284,7 +2449,9 @@ export function CreateAgreementScreen() {
                     Start: {String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim()}
                   </Text>
                 ) : (
-                  <Text style={styles.dateRangeDaysWarn}>Select a start date first to use day count.</Text>
+                  <Text style={styles.dateRangeDaysWarn}>
+                    Select a start date first to use this duration.
+                  </Text>
                 )}
               </View>
             ) : null}
@@ -2378,6 +2545,7 @@ export function CreateAgreementScreen() {
             </View>
           </View>
         </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <InAppProofViewer

@@ -6,11 +6,17 @@ import { AuthNavigator } from '../auth/navigation/AuthNavigator';
 import { MainAppNavigator } from './MainAppNavigator';
 import { OnboardingDetailsScreen } from '../auth/screens/OnboardingDetailsScreen';
 import { ApprovalPendingScreen } from '../auth/screens/ApprovalPendingScreen';
+import { useAppGate } from '../state/appGate/AppGateContext';
 
 const Root = createNativeStackNavigator<RootStackParamList>();
 
 export function RootNavigator() {
   const { isLoggedIn, onboardingCompleted, isVerified } = useAppSelector(s => s.auth);
+  const { refresh } = useAppGate();
+
+  React.useEffect(() => {
+    void refresh();
+  }, [refresh, isLoggedIn, onboardingCompleted, isVerified]);
 
   return (
     <Root.Navigator screenOptions={{ headerShown: false }}>

@@ -155,6 +155,20 @@ function paymentPillLabel(payment: PaymentItem): string {
   return 'Pending';
 }
 
+function normalizePhoneForDisplay(phone: string | null | undefined): string {
+  const raw = String(phone ?? '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('+')) return raw;
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  return `+${digits}`;
+}
+
+function normalizePhoneForDial(phone: string | null | undefined): string {
+  const withPlus = normalizePhoneForDisplay(phone);
+  return withPlus.replace(/\s+/g, '');
+}
+
 function agreementFromDetailApi(data: AgreementDetailData, currentUserId: string): Agreement {
   const paymentRows = Array.isArray(data.payments) ? data.payments : [];
   const borrowerIdFromPayments =
@@ -259,7 +273,7 @@ function agreementFromDetailApi(data: AgreementDetailData, currentUserId: string
     penaltyPercent: penalty,
     timelineMonths: tenureMonths,
     createdAt: data.agreement.start_date,
-    lender: { id: `lender:${data.loan_id}`, name: data.parties.lender_name, phone: '' },
+    lender: { id: `lender:${data.loan_id}`, name: data.parties.lender_name, phone: data.parties.lender_phone ?? '' },
     borrower: {
       id: borrowerId,
       name: data.parties.borrower_name,
@@ -1153,6 +1167,7 @@ export function AgreementDetailScreen() {
 
   const agreement = useMemo(() => {
     if (detailPayload) return agreementFromDetailApi(detailPayload, currentUserId);
+    console.log({agreements});
     return agreements.find(a => a.id === agreementId);
   }, [agreements, agreementId, currentUserId, detailPayload]);
 
@@ -1204,7 +1219,10 @@ export function AgreementDetailScreen() {
       : true
     : agreement.lender.id === currentUserId;
   const formatMoney = youAreLender ? formatInr : formatInrNoWholeRound;
-  const borrowerContact = agreement.borrower;
+  const counterpartyContact = youAreLender ? agreement.borrower : agreement.lender;
+  const counterpartyFirstName = counterpartyContact.name.split(/\s+/)[0] || counterpartyContact.name;
+  const counterpartyPhoneDisplay = normalizePhoneForDisplay(counterpartyContact.phone);
+  const counterpartyPhoneDial = normalizePhoneForDial(counterpartyContact.phone);
   const paidTotal = agreement.payments.filter(p => p.status === 'Accepted').reduce((s, p) => s + p.amount, 0);
   const principalDisplay = detailPayload?.amounts.principal ?? agreement.principal;
   const paidDisplay = detailPayload?.amounts.total_paid ?? paidTotal;
@@ -1230,8 +1248,8 @@ export function AgreementDetailScreen() {
         agreement.status !== 'Disputed';
 
   const dial = () => {
-    const raw = borrowerContact.phone.replace(/\s/g, '');
-    void Linking.openURL(`tel:${raw}`);
+    if (!counterpartyPhoneDial) return;
+    void Linking.openURL(`tel:${counterpartyPhoneDial}`);
   };
 
   const collateralImageUrls = Array.isArray(detailPayload?.collateral.images)
@@ -1344,8 +1362,8 @@ export function AgreementDetailScreen() {
           <Text style={sharedStyles.metaStrong}>Model: {agreement.model}</Text>
           <Pressable style={detailStyles.callRow} onPress={dial}>
             <Ionicons name="call-outline" size={20} color={colors.primary} />
-            <Text style={detailStyles.callText}>Call {borrowerContact.name}</Text>
-            <Text style={sharedStyles.metaText}>{borrowerContact.phone}</Text>
+            <Text style={detailStyles.callText}>Call {counterpartyFirstName}</Text>
+            <Text style={sharedStyles.metaText}>{counterpartyPhoneDisplay || 'No phone'}</Text>
           </Pressable>
         </View>
 

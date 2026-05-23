@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 /**
  * Loads the same row as JS:
- * `supabase.from("app_config").select("*").single()` → full row; version fields may be top-level
+ * `supabase.from("app_config").select("*").single()` -> full row; version fields may be top-level
  * or nested under `config`.
  */
 class VersionCheckService(

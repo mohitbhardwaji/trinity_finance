@@ -1,5 +1,6 @@
 import { AppState, InteractionManager, Platform } from 'react-native';
 import { OneSignal, LogLevel, OSNotificationPermission } from 'react-native-onesignal';
+import SoundPlayer from 'react-native-sound-player';
 import { ONESIGNAL_APP_ID } from '../config/onesignal';
 import { store } from '../store';
 import { syncOneSignalUser } from './oneSignalUser';
@@ -60,6 +61,15 @@ async function optInPushIfPermitted(context: string): Promise<void> {
   await logPushRegistrationState(`after optIn (${context})`);
 }
 
+function playForegroundNotificationSound(notification: any): void {
+  try {
+    void notification;
+    SoundPlayer.playSoundFile('notification_sound', 'wav');
+  } catch (e) {
+    console.log('[OneSignal] foreground sound playback failed', e);
+  }
+}
+
 /**
  * Call once at app startup. Safe to call multiple times (no-op after first).
  */
@@ -77,6 +87,7 @@ export function initOneSignal(): void {
   OneSignal.Debug.setLogLevel(logLevel);
 
   OneSignal.initialize(appId);
+  console.log('[OneSignal] initialized');
 
   OneSignal.Notifications.addEventListener('permissionChange', (granted: boolean) => {
     if (granted) {
@@ -84,6 +95,23 @@ export function initOneSignal(): void {
     } else {
       void logPushRegistrationState('after permissionChange');
     }
+  });
+
+  // Ensure foreground pushes also show as top banner/popup when app is open.
+  OneSignal.Notifications.addEventListener('foregroundWillDisplay', (event: any) => {
+    const notification = event?.notification ?? event?.getNotification?.();
+    console.log('[OneSignal] foreground notification received', notification ?? event);
+    playForegroundNotificationSound(notification ?? event);
+    event.preventDefault();
+    if (notification?.display) {
+      void notification.display();
+    }
+  });
+
+  // Fires when user opens/taps a delivered notification.
+  OneSignal.Notifications.addEventListener('click', (event: any) => {
+    const notification = event?.notification ?? event?.result?.notification;
+    console.log('[OneSignal] notification opened', notification ?? event);
   });
 
   OneSignal.User.pushSubscription.addEventListener('change', (event) => {

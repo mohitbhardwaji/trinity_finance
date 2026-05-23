@@ -41,6 +41,10 @@ local.properties
 # Firebase Android (from Firebase Console; optional for local builds — see android/app/build.gradle)
 android/app/google-services.json
 
+# Firebase / Google config dropped in project root (use ios/... and android/app/ paths instead)
+/GoogleService-Info*.plist
+/*-firebase-adminsdk-*.json
+
 # node.js
 #
 node_modules/

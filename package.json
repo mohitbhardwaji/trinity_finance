@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "android": "react-native run-android",
+    "android:rebuild": "rm -rf android/app/.cxx android/app/build android/build && cd android && ./gradlew :app:assembleDebug",
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",
@@ -27,6 +28,7 @@
     "react-native-onesignal": "^5.4.3",
     "react-native-safe-area-context": "^5.5.2",
     "react-native-screens": "^4.24.0",
+    "react-native-sound-player": "^0.14.5",
     "react-native-svg": "^15.15.4",
     "react-native-vector-icons": "^10.3.0",
     "react-native-webview": "^13.16.0",

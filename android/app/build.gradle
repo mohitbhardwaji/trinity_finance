@@ -138,3 +138,21 @@ if (googleServicesJson.exists()) {
         "Add the file from Firebase Console (Android app package: com.raghav_capital), then in OneSignal: Settings → Platforms → Google Android (FCM)."
     )
 }
+
+// After `./gradlew clean`, CMake can run before New Architecture codegen outputs exist under
+// node_modules/*/android/build/generated/source/codegen/jni (see RN #56334). Ensure native
+// configure steps wait for app preBuild and every autolinked library's codegen task.
+gradle.projectsEvaluated {
+    def preBuild = tasks.findByName("preBuild")
+    def codegenTasks =
+        rootProject.subprojects.collect { sub ->
+            sub.tasks.findByName("generateCodegenArtifactsFromSchema")
+        }.findAll { it != null }
+
+    if (preBuild != null && !codegenTasks.isEmpty()) {
+        tasks.matching { it.name.contains("configureCMake") }.configureEach { cmakeTask ->
+            cmakeTask.dependsOn(preBuild)
+            cmakeTask.dependsOn(codegenTasks)
+        }
+    }
+}

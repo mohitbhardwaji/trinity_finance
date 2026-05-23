@@ -9,17 +9,30 @@ export type AppVersionMaintenanceConfig = {
   estimatedTime?: string;
 };
 
+/** “Under development” gate (separate copy from maintenance). */
+export type AppUnderDevelopmentConfig = {
+  isEnabled: boolean;
+  title: string;
+  message: string;
+  allowBypassVersions: string[];
+};
+
 export type AppVersionConfig = {
   latestVersion: string;
   minSupportedVersion: string;
   forceUpdate: boolean;
   updateUrl: string;
   maintenance: AppVersionMaintenanceConfig;
+  underDevelopment: AppUnderDevelopmentConfig;
 };
 
 function hasVersionShape(o: Record<string, unknown>): boolean {
   return (
-    'maintenance' in o || 'latestVersion' in o || 'latest_version' in o
+    'maintenance' in o ||
+    'under_development' in o ||
+    'underDevelopment' in o ||
+    'latestVersion' in o ||
+    'latest_version' in o
   );
 }
 
@@ -41,6 +54,41 @@ function pickVersionRoot(data: Record<string, unknown>): Record<string, unknown>
   return data;
 }
 
+function coerceMaintenance(m: Record<string, unknown>): AppVersionMaintenanceConfig {
+  const bypassRaw = m.allowBypassVersions ?? m.allow_bypass_versions ?? [];
+  const bypass = Array.isArray(bypassRaw) ? bypassRaw.map(String) : [];
+  const est = m.estimatedTime ?? m.estimated_time ?? undefined;
+  return {
+    isEnabled: Boolean(m.isEnabled ?? m.is_enabled ?? false),
+    title: String(m.title ?? ''),
+    message: String(m.message ?? ''),
+    allowBypassVersions: bypass,
+    estimatedTime: est != null && est !== '' ? String(est) : undefined,
+  };
+}
+
+function coerceUnderDevelopment(
+  raw: Record<string, unknown> | undefined,
+): AppUnderDevelopmentConfig {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      isEnabled: false,
+      title: '',
+      message: '',
+      allowBypassVersions: [],
+    };
+  }
+  const u = raw as Record<string, unknown>;
+  const bypassRaw = u.allowBypassVersions ?? u.allow_bypass_versions ?? [];
+  const bypass = Array.isArray(bypassRaw) ? bypassRaw.map(String) : [];
+  return {
+    isEnabled: Boolean(u.isEnabled ?? u.is_enabled ?? false),
+    title: String(u.title ?? ''),
+    message: String(u.message ?? ''),
+    allowBypassVersions: bypass,
+  };
+}
+
 function coerceAppVersionConfig(raw: Record<string, unknown>): AppVersionConfig {
   const root = pickVersionRoot(raw);
   const m = root.maintenance;
@@ -48,12 +96,16 @@ function coerceAppVersionConfig(raw: Record<string, unknown>): AppVersionConfig 
     throw new Error('app_config: missing maintenance');
   }
   const maint = m as Record<string, unknown>;
-  const bypassRaw =
-    maint.allowBypassVersions ?? maint.allow_bypass_versions ?? [];
-  const bypass = Array.isArray(bypassRaw) ? bypassRaw.map(String) : [];
 
-  const est =
-    maint.estimatedTime ?? maint.estimated_time ?? undefined;
+  const ud =
+    root.under_development ??
+    root.underDevelopment ??
+    (typeof root.config === 'object' &&
+    root.config !== null &&
+    !Array.isArray(root.config)
+      ? (root.config as Record<string, unknown>).under_development ??
+        (root.config as Record<string, unknown>).underDevelopment
+      : undefined);
 
   return {
     latestVersion: String(root.latestVersion ?? root.latest_version ?? ''),
@@ -62,13 +114,10 @@ function coerceAppVersionConfig(raw: Record<string, unknown>): AppVersionConfig 
     ),
     forceUpdate: Boolean(root.forceUpdate ?? root.force_update ?? false),
     updateUrl: String(root.updateUrl ?? root.update_url ?? ''),
-    maintenance: {
-      isEnabled: Boolean(maint.isEnabled ?? maint.is_enabled ?? false),
-      title: String(maint.title ?? ''),
-      message: String(maint.message ?? ''),
-      allowBypassVersions: bypass,
-      estimatedTime: est != null && est !== '' ? String(est) : undefined,
-    },
+    maintenance: coerceMaintenance(maint),
+    underDevelopment: coerceUnderDevelopment(
+      ud as Record<string, unknown> | undefined,
+    ),
   };
 }
 
@@ -99,8 +148,5 @@ export async function fetchAppVersionConfig(): Promise<AppVersionConfig> {
     throw new Error('app_config: no row');
   }
   const config = rows[0] as Record<string, unknown>;
-  console.log('[AppConfig] raw', JSON.stringify(config, null, 2));
-  const parsed = coerceAppVersionConfig(config);
-  console.log('[AppConfig] loaded', JSON.stringify(parsed, null, 2));
-  return parsed;
+  return coerceAppVersionConfig(config);
 }

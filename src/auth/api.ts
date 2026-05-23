@@ -350,6 +350,7 @@ export interface AgreementDetailData {
   is_closed?: boolean;
   parties: {
     lender_name: string;
+    lender_phone: string;
     borrower_name: string;
     borrower_phone: string;
   };
