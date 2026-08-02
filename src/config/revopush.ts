@@ -7,4 +7,4 @@
 export const REVOPUSH_SERVER_URL = 'https://api.revopush.org';
 
 /** Staging deployment key (Revopush dashboard → Deployments → Staging → Key). */
-export const REVOPUSH_DEPLOYMENT_KEY_STAGING = 'IlC2lPqY-R90mN78HDoz2-QkqXN2EkEi2P-e4x';
+export const REVOPUSH_DEPLOYMENT_KEY_STAGING = 'OsQwGfNJ8MrhFBDqpQKRmR_fiqofEkEi2P-e4x';

@@ -74,8 +74,9 @@ function parseYmdLocal(ymd: string): Date {
 }
 
 function deriveAgreementStatusFromDetail(data: AgreementDetailData): AgreementStatus {
+  // Only closed loans are Completed. Fully paid but still open stays Active
+  // (matches `loans.status = active` until the loan is closed).
   if (data.is_closed) return 'Completed';
-  if (data.amounts.remaining_amount <= 0) return 'Completed';
   const timeline = Array.isArray(data.timeline) ? data.timeline : [];
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -270,6 +271,13 @@ function agreementFromDetailApi(data: AgreementDetailData, currentUserId: string
     acceptedByBoth: true,
     payments,
     scheduleInstallments,
+    completedInstallments: Math.min(
+      tenureMonths,
+      Math.max(
+        scheduleInstallments.filter(s => s.status === 'Accepted').length,
+        payments.filter(p => p.status === 'Accepted').length,
+      ),
+    ),
     isFlagged: Boolean(data.is_flagged),
   };
 }

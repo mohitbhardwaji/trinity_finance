@@ -61,7 +61,11 @@ export interface Agreement {
   interestOrProfitPercent: number;
   penaltyPercent: number;
   timelineMonths: number;
+  /** Paid installments from list API; used for progress bar (not calendar months). */
+  completedInstallments?: number;
   createdAt: string;
+  /** Loan due / end date when provided by list/detail APIs. */
+  dueDate?: string;
   lender: Party;
   borrower: Party;
   collateral?: string;

@@ -9,7 +9,7 @@ export function StatusPill({ status }: { status: string }) {
   const map = useMemo(
     () =>
       ({
-        Active: { bg: colors.successSoft, text: colors.successPillText },
+        Active: { bg: colors.primarySoft, text: colors.primary },
         Completed: { bg: colors.successSoft, text: colors.successPillText },
         Overdue: { bg: colors.dangerSoft, text: colors.danger },
         Disputed: { bg: colors.warningSoft, text: colors.warningText },

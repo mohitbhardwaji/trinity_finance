@@ -81,3 +81,6 @@ ios/fastlane/.env
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+
+*.json

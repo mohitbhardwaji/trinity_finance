@@ -25,7 +25,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CodePushDeploymentKey</key>
-	<string>IlC2lPqY-R90mN78HDoz2-QkqXN2EkEi2P-e4x</string>
+	<string>OsQwGfNJ8MrhFBDqpQKRmR_fiqofEkEi2P-e4x</string>
 	<key>CodePushServerURL</key>
 	<string>https://api.revopush.org</string>
 	<key>LSRequiresIPhoneOS</key>

@@ -7,18 +7,16 @@ import { useTheme } from '../../theme';
 import type { Agreement } from '../../types';
 import { formatInrDetailed } from '../../utils/currency';
 
-function monthsElapsedSince(iso: string): number {
-  const start = new Date(iso);
-  const now = new Date();
-  const months =
-    (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
-  return Math.max(0, months);
-}
-
 function displayRef(id: string): string {
   const compact = id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
   if (compact.length >= 12) return `TRN${compact.slice(0, 21)}`;
   return `TRN${compact.padEnd(12, '0')}`;
+}
+
+function formatDueDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 type Props = {
@@ -42,14 +40,30 @@ export function LoanAgreementCard({ agreement, variant, onViewDetails, onTransac
 
   const { elapsedMonths, totalMonths, progress } = useMemo(() => {
     const total = Math.max(1, agreement.timelineMonths);
-    let elapsed = monthsElapsedSince(agreement.createdAt);
+    const fromSchedule = agreement.scheduleInstallments?.filter(p => p.status === 'Accepted').length;
+    const fromPayments = agreement.payments.filter(p => p.status === 'Accepted').length;
+    let completed: number;
     if (agreement.status === 'Completed') {
-      elapsed = total;
+      completed = total;
+    } else {
+      const fromApi =
+        typeof agreement.completedInstallments === 'number' ? agreement.completedInstallments : 0;
+      // Use the best signal so verified installments show on the bar (e.g. 1 of 2 → 50%).
+      completed = Math.max(fromApi, fromSchedule ?? 0, fromPayments);
     }
-    elapsed = Math.min(elapsed, total);
-    const p = Math.min(1, elapsed / total);
-    return { elapsedMonths: elapsed, totalMonths: total, progress: p };
-  }, [agreement.createdAt, agreement.timelineMonths, agreement.status]);
+    completed = Math.max(0, Math.min(completed, total));
+    const p = Math.min(1, completed / total);
+    return { elapsedMonths: completed, totalMonths: total, progress: p };
+  }, [
+    agreement.completedInstallments,
+    agreement.timelineMonths,
+    agreement.status,
+    agreement.payments,
+    agreement.scheduleInstallments,
+  ]);
+
+  const allPaid =
+    agreement.status === 'Completed' || (elapsedMonths >= totalMonths && totalMonths > 0);
 
   const onPillLayout = (e: LayoutChangeEvent) => {
     setPillW(Math.floor(e.nativeEvent.layout.width));
@@ -111,14 +125,24 @@ export function LoanAgreementCard({ agreement, variant, onViewDetails, onTransac
               <Text style={styles.kLabel}>Installments</Text>
               <Text style={styles.kValue}>{totalMonths}</Text>
             </View>
+            {agreement.dueDate ? (
+              <View style={styles.kvRow}>
+                <Text style={styles.kLabel}>Due date</Text>
+                <Text style={styles.kValue}>{formatDueDate(agreement.dueDate)}</Text>
+              </View>
+            ) : null}
           </View>
 
-          <Text style={styles.progressTitle}>Installments completed</Text>
+          <Text style={styles.progressTitle}>
+            {allPaid ? 'Installments completed' : 'Installment progress'}
+          </Text>
           <View style={styles.track}>
             <View style={[styles.trackFill, { width: `${Math.round(progress * 100)}%` }]} />
           </View>
           <Text style={styles.progressMeta}>
-            {elapsedMonths} / {totalMonths}
+            {allPaid
+              ? `${elapsedMonths} of ${totalMonths} completed`
+              : `${elapsedMonths} of ${totalMonths} paid`}
           </Text>
 
           {variant === 'lender' ? (

@@ -188,6 +188,9 @@ export interface AgreementsApiRow {
   progress: number;
   status: string;
   created_at: string;
+  /** Loan end / final due date from `agreements_view.due_date`. */
+  due_date?: string | null;
+  start_date?: string | null;
   is_closed: boolean;
   loan_code: string;
   is_flagged?: boolean;
@@ -1130,6 +1133,8 @@ export async function getAgreements(
   params: {
     status?: string;
     borrowerId?: string | null;
+    /** When set, filters `agreements_view.is_closed` (Completed loans use true). */
+    isClosed?: boolean | null;
     from: Date;
     to: Date;
     page?: number;
@@ -1143,13 +1148,32 @@ export async function getAgreements(
   if (params.borrowerId?.trim()) {
     q.set('borrower_id', params.borrowerId.trim());
   }
+  if (params.isClosed === true) {
+    q.set('is_closed', 'true');
+  } else if (params.isClosed === false) {
+    q.set('is_closed', 'false');
+  }
   q.set('from_date', formatYmd(params.from));
   q.set('to_date', formatYmd(params.to));
   const page = params.page ?? 1;
   const limit = params.limit ?? 20;
   q.set('page', String(page));
   q.set('limit', String(limit));
-  const res = await fetch(`${SUPABASE_BASE_URL}/functions/v1/get-agreements?${q.toString()}`, {
+  const url = `${SUPABASE_BASE_URL}/functions/v1/get-agreements?${q.toString()}`;
+  console.log('[getAgreements] API call', {
+    method: 'GET',
+    url,
+    params: {
+      status: statusQ,
+      borrower_id: params.borrowerId?.trim() || null,
+      is_closed: params.isClosed ?? null,
+      from_date: formatYmd(params.from),
+      to_date: formatYmd(params.to),
+      page,
+      limit,
+    },
+  });
+  const res = await fetch(url, {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -1162,6 +1186,21 @@ export async function getAgreements(
   const json = (await parseJsonOrThrow(res)) as AgreementsApiResponse;
   const raw = Array.isArray(json?.data) ? json.data : [];
   const rows = dedupeRowsByStringKey(raw, r => r.loan_id);
+  console.log('[getAgreements] API response', {
+    httpStatus: res.status,
+    rowCount: rows.length,
+    pagination: json.pagination ?? null,
+    progressSample: rows.slice(0, 5).map(r => ({
+      loan_id: r.loan_id,
+      loan_title: r.loan_title,
+      total_installments: r.total_installments,
+      completed_installments: r.completed_installments,
+      remaining_installments: r.remaining_installments,
+      progress: r.progress,
+      status: r.status,
+      is_closed: r.is_closed,
+    })),
+  });
   const pag = json.pagination;
   const pagination: GetAgreementsPagination | null =
     pag != null && typeof pag === 'object'
@@ -1180,6 +1219,7 @@ export async function getAgreementsWithRefresh(
   params: {
     status?: string;
     borrowerId?: string | null;
+    isClosed?: boolean | null;
     from: Date;
     to: Date;
     page?: number;

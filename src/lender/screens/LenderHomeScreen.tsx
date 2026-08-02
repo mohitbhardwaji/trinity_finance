@@ -667,14 +667,16 @@ function makeLenderHomeStyles(colors: AppColors) {
     modelMixSub: { marginTop: 4, fontSize: 12, color: colors.mutedText, lineHeight: 17 },
     modelMixCardsRow: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       gap: 10,
       alignItems: 'stretch',
       width: '100%',
     },
     modelMixMiniCard: {
-      flex: 1,
+      flexGrow: 1,
+      flexBasis: '30%',
       flexShrink: 1,
-      minWidth: 0,
+      minWidth: 96,
       borderRadius: 16,
       paddingHorizontal: 8,
       paddingTop: 12,
@@ -906,6 +908,7 @@ export function LenderHomeScreen() {
       'Periodic Interest + Flexible Principal': 'Model 2',
       'Profit Sharing': 'Model 3',
     } as Record<AgreementModel, string>,
+    modelMixRows: [] as { title: string; value: number }[],
   };
 
   const modelMixCards = useMemo(() => {
@@ -917,7 +920,26 @@ export function LenderHomeScreen() {
       { icon: 'trending-up', cardBg: colors.cardBlue, iconBg: colors.primary },
       { icon: 'swap-horizontal', cardBg: colors.cardPista, iconBg: colors.pistaDeep },
       { icon: 'pie-chart', cardBg: colors.purpleSoft, iconBg: colors.purple },
+      { icon: 'calendar-outline', cardBg: colors.cardSand, iconBg: colors.warningText },
     ];
+
+    // Prefer exact API `model_distribution` rows (e.g. Profit Share 26 + Daily Loans 1).
+    const apiRows = dashboardSummary?.modelMixRows ?? [];
+    if (apiRows.length > 0) {
+      const total = apiRows.reduce((a, r) => a + (Number(r.value) || 0), 0);
+      return apiRows.map((row, i) => {
+        const v = visuals[i % visuals.length];
+        const value = Number(row.value) || 0;
+        return {
+          key: `${row.title}-${i}`,
+          label: row.title,
+          value,
+          pct: total > 0 ? Math.round((value / total) * 100) : 0,
+          ...v,
+        };
+      });
+    }
+
     const counts = MODEL_MIX_ORDER.map(m => Number(stats.modelCounts[m]) || 0);
     const total = counts.reduce((a, b) => a + b, 0);
     return MODEL_MIX_ORDER.map((model, i) => ({
@@ -927,7 +949,19 @@ export function LenderHomeScreen() {
       pct: total > 0 ? Math.round((counts[i] / total) * 100) : 0,
       ...visuals[i],
     }));
-  }, [colors.cardBlue, colors.cardPista, colors.primary, colors.pistaDeep, colors.purple, colors.purpleSoft, stats.modelCounts, stats.modelTitles]);
+  }, [
+    colors.cardBlue,
+    colors.cardPista,
+    colors.cardSand,
+    colors.primary,
+    colors.pistaDeep,
+    colors.purple,
+    colors.purpleSoft,
+    colors.warningText,
+    dashboardSummary?.modelMixRows,
+    stats.modelCounts,
+    stats.modelTitles,
+  ]);
 
   useEffect(() => {
     let mounted = true;
