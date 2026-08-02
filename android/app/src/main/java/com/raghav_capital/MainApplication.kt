@@ -11,18 +11,37 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
+import com.microsoft.codepush.react.CodePush
+import com.microsoft.codepush.react.ReactHostHolder
+import com.raghav_capital.BuildConfig
 
 class MainApplication : Application(), ReactApplication {
 
   override val reactHost: ReactHost by lazy {
-    getDefaultReactHost(
-      context = applicationContext,
-      packageList =
+    val packageList =
         PackageList(this).packages.apply {
           // Packages that cannot be autolinked yet can be added manually here, for example:
           // add(MyReactNativePackage())
+        }
+    val jsBundleFilePath =
+        if (BuildConfig.DEBUG) {
+          null
+        } else {
+          CodePush.getJSBundleFile()
+        }
+    val host =
+        getDefaultReactHost(
+          context = applicationContext,
+          packageList = packageList,
+          jsBundleFilePath = jsBundleFilePath,
+          useDevSupport = BuildConfig.DEBUG,
+        )
+    CodePush.setReactHost(
+        object : ReactHostHolder {
+          override fun getReactHost(): ReactHost = host
         },
     )
+    host
   }
 
   override fun onCreate() {

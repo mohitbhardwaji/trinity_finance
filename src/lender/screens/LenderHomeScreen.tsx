@@ -671,12 +671,6 @@ function makeLenderHomeStyles(colors: AppColors) {
       alignItems: 'stretch',
       width: '100%',
     },
-    modelMixCardsScrollContent: {
-      flexDirection: 'row',
-      gap: 10,
-      alignItems: 'stretch',
-      paddingRight: 4,
-    },
     modelMixMiniCard: {
       flex: 1,
       flexShrink: 1,
@@ -687,11 +681,6 @@ function makeLenderHomeStyles(colors: AppColors) {
       paddingBottom: 14,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: 'rgba(15,23,42,0.06)',
-    },
-    modelMixMiniCardCarousel: {
-      width: 138,
-      flexGrow: 0,
-      flexShrink: 0,
     },
     modelMixMiniTop: {
       flexDirection: 'row',
@@ -917,7 +906,6 @@ export function LenderHomeScreen() {
       'Periodic Interest + Flexible Principal': 'Model 2',
       'Profit Sharing': 'Model 3',
     } as Record<AgreementModel, string>,
-    modelMixRows: [] as { title: string; value: number }[],
   };
 
   const modelMixCards = useMemo(() => {
@@ -929,38 +917,17 @@ export function LenderHomeScreen() {
       { icon: 'trending-up', cardBg: colors.cardBlue, iconBg: colors.primary },
       { icon: 'swap-horizontal', cardBg: colors.cardPista, iconBg: colors.pistaDeep },
       { icon: 'pie-chart', cardBg: colors.purpleSoft, iconBg: colors.purple },
-      { icon: 'wallet', cardBg: colors.warningSoft, iconBg: colors.pistaDeep },
-      { icon: 'cash-outline', cardBg: colors.cardRose, iconBg: colors.danger },
     ];
-    const rows =
-      stats.modelMixRows.length > 0
-        ? stats.modelMixRows
-        : MODEL_MIX_ORDER.map(model => ({
-            title: stats.modelTitles[model],
-            value: Number(stats.modelCounts[model]) || 0,
-          }));
-    const total = rows.reduce((sum, row) => sum + (Number(row.value) || 0), 0);
-    return rows.map((row, i) => ({
-      key: `${String(row.title).trim().toLowerCase().replace(/\s+/g, '_')}-${i}`,
-      label: String(row.title ?? 'Model').trim() || 'Model',
-      value: Number(row.value) || 0,
-      pct: total > 0 ? Math.round(((Number(row.value) || 0) / total) * 100) : 0,
-      ...visuals[i % visuals.length],
+    const counts = MODEL_MIX_ORDER.map(m => Number(stats.modelCounts[m]) || 0);
+    const total = counts.reduce((a, b) => a + b, 0);
+    return MODEL_MIX_ORDER.map((model, i) => ({
+      key: model,
+      label: stats.modelTitles[model],
+      value: counts[i],
+      pct: total > 0 ? Math.round((counts[i] / total) * 100) : 0,
+      ...visuals[i],
     }));
-  }, [
-    colors.cardBlue,
-    colors.cardPista,
-    colors.cardRose,
-    colors.danger,
-    colors.pistaDeep,
-    colors.primary,
-    colors.purple,
-    colors.purpleSoft,
-    colors.warningSoft,
-    stats.modelCounts,
-    stats.modelMixRows,
-    stats.modelTitles,
-  ]);
+  }, [colors.cardBlue, colors.cardPista, colors.primary, colors.pistaDeep, colors.purple, colors.purpleSoft, stats.modelCounts, stats.modelTitles]);
 
   useEffect(() => {
     let mounted = true;
@@ -1475,27 +1442,6 @@ export function LenderHomeScreen() {
                 <SkeletonBlock key={`model-skeleton-${i}`} style={styles.modelCardSkeleton} />
               ))}
             </View>
-          ) : modelMixCards.length > 3 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.modelMixCardsScrollContent}>
-              {modelMixCards.map(row => (
-                <View
-                  key={row.key}
-                  style={[styles.modelMixMiniCard, styles.modelMixMiniCardCarousel, { backgroundColor: row.cardBg }]}
-                  accessibilityLabel={`${row.label}, ${row.value} agreements, ${row.pct} percent`}
-                >
-                  <View style={styles.modelMixMiniTop}>
-                    <View style={[styles.modelMixIconSq, { backgroundColor: row.iconBg }]}>
-                      <Ionicons name={row.icon} size={17} color="#FFFFFF" />
-                    </View>
-                    <Text style={styles.modelMixPct}>{row.pct}%</Text>
-                  </View>
-                  <Text style={styles.modelMixMiniName} numberOfLines={2}>
-                    {row.label}
-                  </Text>
-                  <Text style={styles.modelMixMiniValue}>{row.value}</Text>
-                </View>
-              ))}
-            </ScrollView>
           ) : (
             <View style={styles.modelMixCardsRow}>
               {modelMixCards.map(row => (

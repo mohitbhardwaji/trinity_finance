@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useAppDispatch } from '../../store/hooks';
 import { setAuthSession } from '../../store/agreementsSlice';
@@ -19,8 +19,6 @@ import type { AppColors } from '../../theme/colors';
 import { useTheme } from '../../theme';
 import { getUser, sendOtp, verifyOtp } from '../api';
 import { useErrorToast } from '../../components/ErrorToastProvider';
-import { LegalDocumentModal } from '../../components/LegalDocumentModal';
-import type { LegalKind } from '../../legal/legalContent';
 
 const LOGO = require('../../assets/RClogo.webp');
 
@@ -247,29 +245,11 @@ function makeLoginStyles(colors: AppColors) {
     btnPressed: {
       opacity: 0.9,
     },
-    legalWrap: {
-      alignItems: 'center',
-      paddingHorizontal: 8,
-      marginTop: 4,
-    },
-    legalText: {
-      textAlign: 'center',
-      fontSize: 12,
-      lineHeight: 18,
-      color: colors.mutedText,
-      fontWeight: '500',
-    },
-    legalLink: {
-      color: colors.primary,
-      fontWeight: '700',
-      textDecorationLine: 'underline',
-    },
   });
 }
 
 export function LoginScreen() {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   const styles = useMemo(() => makeLoginStyles(colors), [colors]);
   const dispatch = useAppDispatch();
   const [phone, setPhone] = useState('');
@@ -278,7 +258,6 @@ export function LoginScreen() {
   const [otpSentForPhone, setOtpSentForPhone] = useState('');
   const [loadingSend, setLoadingSend] = useState(false);
   const [loadingVerify, setLoadingVerify] = useState(false);
-  const [legalModal, setLegalModal] = useState<LegalKind | null>(null);
   const { showErrorToast, showSuccessToast } = useErrorToast();
 
   const canSendOtp = useMemo(() => cleanDigits(phone).length >= 10, [phone]);
@@ -350,17 +329,13 @@ export function LoginScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? Math.max(insets.top, 12) + 8 : 0}
+        style={styles.safe}
+        keyboardVerticalOffset={8}
       >
         <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: Math.max(32, insets.bottom + 24) },
-          ]}
+          style={styles.safe}
+          contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <View style={[styles.orb, styles.orbTop]} />
@@ -479,36 +454,8 @@ export function LoginScreen() {
               </View>
             )}
           </View>
-
-          <View style={styles.legalWrap}>
-            <Text style={styles.legalText}>
-              By continuing, you agree to our{' '}
-              <Text
-                style={styles.legalLink}
-                onPress={() => setLegalModal('terms')}
-                accessibilityRole="link"
-              >
-                Terms & Conditions
-              </Text>{' '}
-              and{' '}
-              <Text
-                style={styles.legalLink}
-                onPress={() => setLegalModal('privacy')}
-                accessibilityRole="link"
-              >
-                Privacy Policy
-              </Text>
-              .
-            </Text>
-          </View>
         </ScrollView>
       </KeyboardAvoidingView>
-
-      <LegalDocumentModal
-        visible={legalModal !== null}
-        kind={legalModal ?? 'terms'}
-        onClose={() => setLegalModal(null)}
-      />
     </SafeAreaView>
   );
 }

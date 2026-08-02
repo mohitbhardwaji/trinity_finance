@@ -99,8 +99,11 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            // Metro serves JS in debug; CodePush still needs a placeholder key.
+            resValue "string", "CodePushDeploymentKey", '""'
         }
         release {
+            resValue "string", "CodePushDeploymentKey", '"IlC2lPqY-R90mN78HDoz2-QkqXN2EkEi2P-e4x"'
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
             signingConfig signingConfigs.debug
@@ -125,6 +128,9 @@ dependencies {
 // Bundle icon fonts for react-native-vector-icons (fixes missing glyphs / X on tab bar)
 apply from: file("../../node_modules/react-native-vector-icons/fonts.gradle")
 
+// Revopush OTA — bundles JS for release; pairs with CodePush.getJSBundleFile() in MainApplication
+apply from: file("../../node_modules/@revopush/react-native-code-push/android/codepush.gradle")
+
 // Firebase / FCM / OneSignal: add android/app/google-services.json from Firebase Console
 // (Project settings → Your apps → Android package com.raghav_capital). Without it, the Google Services
 // plugin is skipped so release builds still succeed; push may not register until the file is present.
@@ -137,22 +143,4 @@ if (googleServicesJson.exists()) {
         "OneSignal Android cannot subscribe users without Firebase + FCM. " +
         "Add the file from Firebase Console (Android app package: com.raghav_capital), then in OneSignal: Settings → Platforms → Google Android (FCM)."
     )
-}
-
-// After `./gradlew clean`, CMake can run before New Architecture codegen outputs exist under
-// node_modules/*/android/build/generated/source/codegen/jni (see RN #56334). Ensure native
-// configure steps wait for app preBuild and every autolinked library's codegen task.
-gradle.projectsEvaluated {
-    def preBuild = tasks.findByName("preBuild")
-    def codegenTasks =
-        rootProject.subprojects.collect { sub ->
-            sub.tasks.findByName("generateCodegenArtifactsFromSchema")
-        }.findAll { it != null }
-
-    if (preBuild != null && !codegenTasks.isEmpty()) {
-        tasks.matching { it.name.contains("configureCMake") }.configureEach { cmakeTask ->
-            cmakeTask.dependsOn(preBuild)
-            cmakeTask.dependsOn(codegenTasks)
-        }
-    }
 }

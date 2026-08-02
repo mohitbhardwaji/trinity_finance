@@ -21,10 +21,18 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - Base64 (1.1.2)
+  - CodePush (2.5.0):
+    - Base64 (~> 1.1)
+    - JWT (~> 3.0.0-beta.12)
+    - React-Core
+    - SSZipArchive (~> 2.5.5)
   - FBLazyVector (0.85.0)
   - hermes-engine (250829098.0.10):
     - hermes-engine/Pre-built (= 250829098.0.10)
   - hermes-engine/Pre-built (250829098.0.10)
+  - JWT (3.0.0-beta.14):
+    - Base64 (~> 1.1.2)
   - lottie-ios (4.6.0)
   - lottie-react-native (7.3.6):
     - hermes-engine
@@ -2066,8 +2074,6 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - RNSoundPlayer (0.14.5):
-    - React-Core
   - RNSVG (15.15.4):
     - hermes-engine
     - RCTRequired
@@ -2135,10 +2141,12 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - SSZipArchive (2.5.5)
   - Yoga (0.0.0)
 
 DEPENDENCIES:
   - "AsyncStorage (from `../node_modules/@react-native-async-storage/async-storage`)"
+  - "CodePush (from `../node_modules/@revopush/react-native-code-push`)"
   - FBLazyVector (from `../node_modules/react-native/Libraries/FBLazyVector`)
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
   - lottie-ios (from `../node_modules/lottie-ios`)
@@ -2221,18 +2229,22 @@ DEPENDENCIES:
   - ReactNativeDependencies (from `../node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec`)
   - RNGestureHandler (from `../node_modules/react-native-gesture-handler`)
   - RNScreens (from `../node_modules/react-native-screens`)
-  - RNSoundPlayer (from `../node_modules/react-native-sound-player`)
   - RNSVG (from `../node_modules/react-native-svg`)
   - RNVectorIcons (from `../node_modules/react-native-vector-icons`)
   - Yoga (from `../node_modules/react-native/ReactCommon/yoga`)
 
 SPEC REPOS:
   trunk:
+    - Base64
+    - JWT
     - OneSignalXCFramework
+    - SSZipArchive
 
 EXTERNAL SOURCES:
   AsyncStorage:
     :path: "../node_modules/@react-native-async-storage/async-storage"
+  CodePush:
+    :path: "../node_modules/@revopush/react-native-code-push"
   FBLazyVector:
     :path: "../node_modules/react-native/Libraries/FBLazyVector"
   hermes-engine:
@@ -2396,8 +2408,6 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native-gesture-handler"
   RNScreens:
     :path: "../node_modules/react-native-screens"
-  RNSoundPlayer:
-    :path: "../node_modules/react-native-sound-player"
   RNSVG:
     :path: "../node_modules/react-native-svg"
   RNVectorIcons:
@@ -2407,8 +2417,11 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   AsyncStorage: 857a13f3c66a30d6b02efa09babba3d457e8e8ca
+  Base64: cecfb41a004124895a7bcee567a89bae5a89d49b
+  CodePush: 6b3a958df68f5bbe5f937851dfab73a338874052
   FBLazyVector: c00c20551d40126351a6783c47ce75f5b374851b
   hermes-engine: d8a536afbbc3517f641df7831931849dc7bd3bb5
+  JWT: ef71dfb03e1f842081e64dc42eef0e164f35d251
   lottie-ios: 8f959969761e9c45d70353667d00af0e5b9cadb3
   lottie-react-native: 615e5f4651bee144ea991ad8e900630b6b3daf5d
   OneSignalXCFramework: 943852e7d70d719f73e9669d48620aeec1b93022
@@ -2489,11 +2502,11 @@ SPEC CHECKSUMS:
   ReactNativeDependencies: 3d60ee369306cbbe705ca616b1233df5cf61c6da
   RNGestureHandler: 187c5c7936abf427bc4d22d6c3b1ac80ad1f63c0
   RNScreens: 01b065ded2dfe7987bcce770ff3a196be417ff41
-  RNSoundPlayer: 7961678d02c7339d9e9cfb78b9f3e8fde17f9df2
   RNSVG: 04044c3abcf177fd674a1a3d13097efa1adebcbe
   RNVectorIcons: 97f26211c07d69e45b189f9dd0dbbe5e2d2b0b92
+  SSZipArchive: c69881e8ac5521f0e622291387add5f60f30f3c4
   Yoga: e83c3121d079541e69f3c5c623faaaf933fb5812
 
-PODFILE CHECKSUM: 40ca7a8ea7a1629e410eea2e4d145e1435e68d90
+PODFILE CHECKSUM: 448de072887d2b6df52e5ae2b3a0bfd688654af0
 
 COCOAPODS: 1.16.2

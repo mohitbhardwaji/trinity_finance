@@ -24,6 +24,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CodePushDeploymentKey</key>
+	<string>IlC2lPqY-R90mN78HDoz2-QkqXN2EkEi2P-e4x</string>
+	<key>CodePushServerURL</key>
+	<string>https://api.revopush.org</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -34,7 +38,7 @@
 		<true/>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Raghav Capital uses your location only while you are using the app, when a feature you use requires it—for example regional compliance, fraud prevention, or location-related lending workflows.</string>
+	<string></string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Allow access to your photo library to attach an optional collateral image.</string>
 	<key>RCTNewArchEnabled</key>
@@ -57,6 +61,13 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>

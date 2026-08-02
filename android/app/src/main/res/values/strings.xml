@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">Raghav Capital</string>
+    <!-- Revopush: deployment key is set per buildType in android/app/build.gradle (resValue). -->
+    <string moduleConfig="true" name="CodePushServerUrl">https://api.revopush.org</string>
     <!-- Bump this id if you change channel sound/importance (Android channels are immutable). -->
     <string name="default_notification_channel_id">raghav_capital_push_v2</string>
     <string name="default_notification_channel_name">Alerts</string>

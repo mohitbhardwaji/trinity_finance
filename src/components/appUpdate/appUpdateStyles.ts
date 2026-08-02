@@ -1,0 +1,53 @@
+import { StyleSheet } from 'react-native';
+
+export const appUpdateStyles = StyleSheet.create({
+  gateContainer: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    zIndex: 20,
+  },
+  gateTitle: { fontSize: 32, fontWeight: '800', textAlign: 'center' },
+  gateAnimation: { width: 250, height: 250, marginBottom: 8 },
+  gateMessage: { fontSize: 16, textAlign: 'center', marginTop: 14, lineHeight: 23, maxWidth: 320 },
+  gateButton: {
+    marginTop: 24,
+    borderRadius: 999,
+    backgroundColor: '#111111',
+    paddingHorizontal: 28,
+    paddingVertical: 12,
+    minWidth: 140,
+    alignItems: 'center',
+  },
+  gateButtonDisabled: { opacity: 0.65 },
+  gateButtonText: { color: '#ffffff', fontWeight: '700', fontSize: 15 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 18,
+    padding: 20,
+  },
+  modalTitle: { fontSize: 22, fontWeight: '800' },
+  modalAnimation: { width: 180, height: 180, alignSelf: 'center', marginBottom: 2 },
+  modalMessage: { marginTop: 10, fontSize: 15, lineHeight: 21 },
+  modalActions: { marginTop: 18, flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  modalActionButton: {
+    borderRadius: 999,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    minWidth: 72,
+    alignItems: 'center',
+  },
+  modalLaterButton: { backgroundColor: '#eeeeee' },
+  modalUpdateButton: { backgroundColor: '#111111' },
+  modalLaterText: { color: '#111111', fontWeight: '700' },
+  modalUpdateText: { color: '#ffffff', fontWeight: '700' },
+});
