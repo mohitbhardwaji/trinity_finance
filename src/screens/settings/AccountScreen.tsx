@@ -152,7 +152,7 @@ export function AccountScreen() {
             <Text style={styles.avatarLetter}>{avatarLabel}</Text>
           </View>
           <Text style={styles.name}>{profile.name}</Text>
-          <Text style={styles.meta}>Profile details synced from your account</Text>
+          <Text style={styles.meta}>Hy there - Profile details synced from your account</Text>
           <View style={styles.pill}>
             <Text style={styles.pillText}>{profile.role}</Text>
           </View>

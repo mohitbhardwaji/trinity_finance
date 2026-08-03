@@ -38,7 +38,7 @@
 		<true/>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string></string>
+	<string>Your location is used to show nearby services and improve your experience.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Allow access to your photo library to attach an optional collateral image.</string>
 	<key>RCTNewArchEnabled</key>
