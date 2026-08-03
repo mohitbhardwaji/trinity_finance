@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -2239,144 +2240,159 @@ export function CreateAgreementScreen() {
       <Modal visible={datePickerOpen} animationType="slide" transparent onRequestClose={() => setDatePickerOpen(false)}>
         <View style={styles.modalRoot}>
           <Pressable style={styles.modalBackdrop} onPress={() => setDatePickerOpen(false)} />
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Pick date</Text>
-            {datePickerTarget?.mode === 'range' &&
-            datePickerTarget.part === 'end' &&
-            datePickerTarget.calculateDays ? (
-              <View style={styles.dateRangeDaysBlock}>
-                <Text style={styles.dateRangeDaysLabel}>Days from start date</Text>
-                <Text style={styles.dateRangeDaysHint}>
-                  Enter calendar days after the start date (e.g. 20 → start + 20 days). The end date updates
-                  automatically after you pause typing, or tap Calculate. You can still fine-tune with the controls
-                  below.
-                </Text>
-                <View style={styles.dateRangeDaysInputRow}>
-                  <TextInput
-                    value={rangeDaysFromStart}
-                    onChangeText={t => {
-                      const next = t.replace(/[^\d]/g, '');
-                      setRangeDaysFromStart(next);
-                      scheduleAutoApplyRangeDays(next);
-                    }}
-                    onFocus={() => {
-                      rangeDaysInputFocusedRef.current = true;
-                    }}
-                    onBlur={() => {
-                      rangeDaysInputFocusedRef.current = false;
-                      const startYmd = String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim();
-                      if (startYmd) applyRangeEndFromDaysInput(rangeDaysFromStartRef.current, startYmd);
-                    }}
-                    placeholder="e.g. 20"
-                    placeholderTextColor={colors.mutedText}
-                    keyboardType="number-pad"
-                    style={styles.dateRangeDaysInput}
-                  />
-                  <Pressable
-                    style={({ pressed }) => [styles.dateRangeDaysCalcBtn, pressed && { opacity: 0.9 }]}
-                    onPress={calculateEndDateFromDays}
-                  >
-                    <Text style={styles.dateRangeDaysCalcBtnText}>Calculate</Text>
-                  </Pressable>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.modalKeyboard}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+          >
+            <SafeAreaView edges={['bottom']} style={styles.modalSafe}>
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                bounces={false}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.modalCardScrollContent}
+              >
+                <View style={styles.modalCard}>
+                  <Text style={styles.modalTitle}>Pick date</Text>
+                  {datePickerTarget?.mode === 'range' &&
+                  datePickerTarget.part === 'end' &&
+                  datePickerTarget.calculateDays ? (
+                    <View style={styles.dateRangeDaysBlock}>
+                      <Text style={styles.dateRangeDaysLabel}>Days from start date</Text>
+                      <Text style={styles.dateRangeDaysHint}>
+                        Enter calendar days after the start date (e.g. 20 → start + 20 days). The end date updates
+                        automatically after you pause typing, or tap Calculate. You can still fine-tune with the controls
+                        below.
+                      </Text>
+                      <View style={styles.dateRangeDaysInputRow}>
+                        <TextInput
+                          value={rangeDaysFromStart}
+                          onChangeText={t => {
+                            const next = t.replace(/[^\d]/g, '');
+                            setRangeDaysFromStart(next);
+                            scheduleAutoApplyRangeDays(next);
+                          }}
+                          onFocus={() => {
+                            rangeDaysInputFocusedRef.current = true;
+                          }}
+                          onBlur={() => {
+                            rangeDaysInputFocusedRef.current = false;
+                            const startYmd = String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim();
+                            if (startYmd) applyRangeEndFromDaysInput(rangeDaysFromStartRef.current, startYmd);
+                          }}
+                          placeholder="e.g. 20"
+                          placeholderTextColor={colors.mutedText}
+                          keyboardType="number-pad"
+                          style={styles.dateRangeDaysInput}
+                        />
+                        <Pressable
+                          style={({ pressed }) => [styles.dateRangeDaysCalcBtn, pressed && { opacity: 0.9 }]}
+                          onPress={calculateEndDateFromDays}
+                        >
+                          <Text style={styles.dateRangeDaysCalcBtnText}>Calculate</Text>
+                        </Pressable>
+                      </View>
+                      {String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim() ? (
+                        <Text style={styles.dateRangeDaysStart}>
+                          Start: {String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim()}
+                        </Text>
+                      ) : (
+                        <Text style={styles.dateRangeDaysWarn}>Select a start date first to use day count.</Text>
+                      )}
+                    </View>
+                  ) : null}
+                  <View style={styles.datePickerGrid}>
+                    <View style={styles.datePickerCol}>
+                      <Text style={styles.datePickerLabel}>Day</Text>
+                      <View style={styles.datePickerControl}>
+                        <Pressable
+                          style={styles.datePickerBtn}
+                          onPress={() =>
+                            onDateWheelChange(prev =>
+                              safeDate(prev.getFullYear(), prev.getMonth(), prev.getDate() - 1),
+                            )
+                          }
+                        >
+                          <Ionicons name="remove" size={16} color={colors.text} />
+                        </Pressable>
+                        <Text style={styles.datePickerValue}>{datePickerValue.getDate()}</Text>
+                        <Pressable
+                          style={styles.datePickerBtn}
+                          onPress={() =>
+                            onDateWheelChange(prev =>
+                              safeDate(prev.getFullYear(), prev.getMonth(), prev.getDate() + 1),
+                            )
+                          }
+                        >
+                          <Ionicons name="add" size={16} color={colors.text} />
+                        </Pressable>
+                      </View>
+                    </View>
+                    <View style={styles.datePickerCol}>
+                      <Text style={styles.datePickerLabel}>Month</Text>
+                      <View style={styles.datePickerControl}>
+                        <Pressable
+                          style={styles.datePickerBtn}
+                          onPress={() =>
+                            onDateWheelChange(prev =>
+                              safeDate(prev.getFullYear(), Math.max(0, prev.getMonth() - 1), prev.getDate()),
+                            )
+                          }
+                        >
+                          <Ionicons name="remove" size={16} color={colors.text} />
+                        </Pressable>
+                        <Text style={styles.datePickerValue}>{datePickerValue.getMonth() + 1}</Text>
+                        <Pressable
+                          style={styles.datePickerBtn}
+                          onPress={() =>
+                            onDateWheelChange(prev =>
+                              safeDate(prev.getFullYear(), Math.min(11, prev.getMonth() + 1), prev.getDate()),
+                            )
+                          }
+                        >
+                          <Ionicons name="add" size={16} color={colors.text} />
+                        </Pressable>
+                      </View>
+                    </View>
+                    <View style={styles.datePickerCol}>
+                      <Text style={styles.datePickerLabel}>Year</Text>
+                      <View style={styles.datePickerControl}>
+                        <Pressable
+                          style={styles.datePickerBtn}
+                          onPress={() =>
+                            onDateWheelChange(prev =>
+                              safeDate(Math.max(2000, prev.getFullYear() - 1), prev.getMonth(), prev.getDate()),
+                            )
+                          }
+                        >
+                          <Ionicons name="remove" size={16} color={colors.text} />
+                        </Pressable>
+                        <Text style={styles.datePickerValue}>{datePickerValue.getFullYear()}</Text>
+                        <Pressable
+                          style={styles.datePickerBtn}
+                          onPress={() =>
+                            onDateWheelChange(prev =>
+                              safeDate(Math.min(2100, prev.getFullYear() + 1), prev.getMonth(), prev.getDate()),
+                            )
+                          }
+                        >
+                          <Ionicons name="add" size={16} color={colors.text} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  </View>
+                  <View style={styles.datePickerActions}>
+                    <Pressable style={styles.dateActionGhost} onPress={() => setDatePickerOpen(false)}>
+                      <Text style={styles.dateActionGhostText}>Cancel</Text>
+                    </Pressable>
+                    <Pressable style={styles.dateActionPrimary} onPress={applyPickedDate}>
+                      <Text style={styles.dateActionPrimaryText}>Apply</Text>
+                    </Pressable>
+                  </View>
                 </View>
-                {String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim() ? (
-                  <Text style={styles.dateRangeDaysStart}>
-                    Start: {String(values[`${datePickerTarget.fieldKey}_start`] ?? '').trim()}
-                  </Text>
-                ) : (
-                  <Text style={styles.dateRangeDaysWarn}>Select a start date first to use day count.</Text>
-                )}
-              </View>
-            ) : null}
-            <View style={styles.datePickerGrid}>
-              <View style={styles.datePickerCol}>
-                <Text style={styles.datePickerLabel}>Day</Text>
-                <View style={styles.datePickerControl}>
-                  <Pressable
-                    style={styles.datePickerBtn}
-                    onPress={() =>
-                      onDateWheelChange(prev =>
-                        safeDate(prev.getFullYear(), prev.getMonth(), prev.getDate() - 1),
-                      )
-                    }
-                  >
-                    <Ionicons name="remove" size={16} color={colors.text} />
-                  </Pressable>
-                  <Text style={styles.datePickerValue}>{datePickerValue.getDate()}</Text>
-                  <Pressable
-                    style={styles.datePickerBtn}
-                    onPress={() =>
-                      onDateWheelChange(prev =>
-                        safeDate(prev.getFullYear(), prev.getMonth(), prev.getDate() + 1),
-                      )
-                    }
-                  >
-                    <Ionicons name="add" size={16} color={colors.text} />
-                  </Pressable>
-                </View>
-              </View>
-              <View style={styles.datePickerCol}>
-                <Text style={styles.datePickerLabel}>Month</Text>
-                <View style={styles.datePickerControl}>
-                  <Pressable
-                    style={styles.datePickerBtn}
-                    onPress={() =>
-                      onDateWheelChange(prev =>
-                        safeDate(prev.getFullYear(), Math.max(0, prev.getMonth() - 1), prev.getDate()),
-                      )
-                    }
-                  >
-                    <Ionicons name="remove" size={16} color={colors.text} />
-                  </Pressable>
-                  <Text style={styles.datePickerValue}>{datePickerValue.getMonth() + 1}</Text>
-                  <Pressable
-                    style={styles.datePickerBtn}
-                    onPress={() =>
-                      onDateWheelChange(prev =>
-                        safeDate(prev.getFullYear(), Math.min(11, prev.getMonth() + 1), prev.getDate()),
-                      )
-                    }
-                  >
-                    <Ionicons name="add" size={16} color={colors.text} />
-                  </Pressable>
-                </View>
-              </View>
-              <View style={styles.datePickerCol}>
-                <Text style={styles.datePickerLabel}>Year</Text>
-                <View style={styles.datePickerControl}>
-                  <Pressable
-                    style={styles.datePickerBtn}
-                    onPress={() =>
-                      onDateWheelChange(prev =>
-                        safeDate(Math.max(2000, prev.getFullYear() - 1), prev.getMonth(), prev.getDate()),
-                      )
-                    }
-                  >
-                    <Ionicons name="remove" size={16} color={colors.text} />
-                  </Pressable>
-                  <Text style={styles.datePickerValue}>{datePickerValue.getFullYear()}</Text>
-                  <Pressable
-                    style={styles.datePickerBtn}
-                    onPress={() =>
-                      onDateWheelChange(prev =>
-                        safeDate(Math.min(2100, prev.getFullYear() + 1), prev.getMonth(), prev.getDate()),
-                      )
-                    }
-                  >
-                    <Ionicons name="add" size={16} color={colors.text} />
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-            <View style={styles.datePickerActions}>
-              <Pressable style={styles.dateActionGhost} onPress={() => setDatePickerOpen(false)}>
-                <Text style={styles.dateActionGhostText}>Cancel</Text>
-              </Pressable>
-              <Pressable style={styles.dateActionPrimary} onPress={applyPickedDate}>
-                <Text style={styles.dateActionPrimaryText}>Apply</Text>
-              </Pressable>
-            </View>
-          </View>
+              </ScrollView>
+            </SafeAreaView>
+          </KeyboardAvoidingView>
         </View>
       </Modal>
 
@@ -2501,11 +2517,15 @@ function makeCreateAgreementStyles(colors: AppColors) {
   halfInput: { flex: 1 },
   modalRoot: { flex: 1, justifyContent: 'flex-end' },
   modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(15,23,42,0.35)' },
+  modalKeyboard: { width: '100%', justifyContent: 'flex-end' },
+  modalSafe: { width: '100%' },
+  modalCardScrollContent: { flexGrow: 1, justifyContent: 'flex-end' },
   modalCard: {
     backgroundColor: colors.white,
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     padding: 14,
+    paddingBottom: 18,
   },
   modalTitle: { fontSize: 17, fontWeight: '800', color: colors.text, marginBottom: 10 },
   dateRangeDaysBlock: { marginBottom: 14, gap: 6 },
